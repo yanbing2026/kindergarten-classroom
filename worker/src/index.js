@@ -6,6 +6,7 @@
 
 import { signToken, verifyToken, decodePayload, randomSalt, timingSafeEqual } from './auth.js';
 import { createStore } from './store.js';
+import { isValidAccountName, normalizeAccountName } from './validation.js';
 
 function computeCorsHeaders(request, allowedOriginsConfig) {
   const origin = request.headers.get('Origin');
@@ -147,10 +148,13 @@ export function createApp({ store, now = () => Date.now(), secret = 'default-sec
         if (!name || typeof name !== 'string') {
           return jsonResponse({ ok: false, error: 'bad_request' }, 400);
         }
-        const trimmedName = name.trim();
-        if (trimmedName.length < 1 || trimmedName.length > 20) {
+        // Authoritative account-name check. Mirrors the client rule in
+        // index.html; see worker/src/validation.js for the shared contract.
+        // Failure is always the same stable 400 response.
+        if (!isValidAccountName(name)) {
           return jsonResponse({ ok: false, error: 'bad_request' }, 400);
         }
+        const trimmedName = normalizeAccountName(name);
         if (!pinVerifier || typeof pinVerifier !== 'string' || !pinVerifier.trim()) {
           return jsonResponse({ ok: false, error: 'bad_request' }, 400);
         }

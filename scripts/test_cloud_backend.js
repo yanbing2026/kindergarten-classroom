@@ -178,7 +178,7 @@ function pass(name) {
     }));
     assert.strictEqual(emptyNameRes.status, 400);
 
-    // Invalid name: > 20 chars
+    // Invalid name: > 24 chars (29 here)
     const longNameRes = await app(new Request('http://localhost/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

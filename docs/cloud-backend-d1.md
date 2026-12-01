@@ -48,7 +48,7 @@
 | POST | `/goals` | Bearer | `{goals:[…]}`（≤50/次，camelCase 字段） | `{ok:true,saved}` |
 | GET | `/report?days=30` | Bearer | — | `{ok:true,progress:[…],events:[…],goals:[…]}` |
 
-- `name`：1–20 字符，大小写不敏感唯一（存 `name_key = lower(trim(name))`）。
+- `name`（`/create` 强校验）：先 `trim()`，再匹配 `^[A-Za-z0-9 _-]{2,24}$`；长度按 UTF-16 code unit 计（允许集为 ASCII，故与 code point / UTF-8 byte 一致）。大小写不敏感唯一（存 `name_key = lower(trim(name))`）。不合法统一返回 `400 {"ok":false,"error":"bad_request"}`。规则定义见 `worker/src/validation.js`，客户端同一份规则内嵌在 `index.html`，由 `scripts/test_account_name_contract.js` 校验一致。`/salt` 与 `/login` 只做非空检查，不按此规则拒绝，以免锁住旧账号；客户端 `submitAccount()` 同样只在 `mode==='create'` 时套用严格规则，登录路径只查非空。
 - `progress`：任意 JSON 对象（孩子进度包），服务端只做 `JSON.stringify` 存储与长度上限（64 KB）。
 - 事件对象字段沿用 `js/data-layer.js` 现有 payload：`gradeLevel,subjectKey,unitKey,eventType,
   correct,firstTry,score,durationMs,metadata,clientEventId`。
