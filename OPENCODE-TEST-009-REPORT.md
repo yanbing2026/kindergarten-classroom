@@ -3,6 +3,11 @@
 **Result: A PASS · B FAIL (production defect) · C PASS · D PASS · E PASS · F BLOCKED · G PASS.**
 **Defect found → execution stopped before proposing/applying a fix (per issue #94).**
 
+> **Update 2026-12-01:** `TEST-009-DEFECT-1` is **fixed in production** — Worker `blockquest-api`
+> was redeployed as version 5 (`01bee0c5-a8a6-4d24-a9de-2cb299e069f0`, 2026-12-01T23:03:44Z) under
+> issue #96. The 24-character creation case now passes; see
+> [`OPENCODE-TEST-009-POST-DEPLOY.md`](OPENCODE-TEST-009-POST-DEPLOY.md).
+
 Issue: https://github.com/yanbing2026/kindergarten-classroom/issues/94
 Production under test: https://blockquest-classroom.pages.dev/ (app version `v2-20261201-account-name-contract`)
 Merge commit: `cbf4a10597181c339602088c88b1e30483cc0f6a`

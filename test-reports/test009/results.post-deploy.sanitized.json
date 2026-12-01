@@ -1,0 +1,475 @@
+{
+  "meta": {
+    "phase": "post-deployment verification of the Worker correction",
+    "site": "https://blockquest-classroom.pages.dev/",
+    "workerHost": "blockquest-api.yanbing2004.workers.dev",
+    "appVersion": "v2-20261201-account-name-contract",
+    "browser": "Chrome 158.0.8127.88 (headless, Linux)",
+    "viewport": "1280x900 headless desktop (no mobile emulation, no physical device)",
+    "startedUtc": "2026-12-01T23:05:11.921Z",
+    "completedUtc": "2026-12-01T23:05:33.131Z",
+    "driver": "puppeteer-core 25 driven real Chrome; production site + production Worker; no local fixtures",
+    "redaction": "No PINs, tokens, cookies, salts, playerIds, request/response bodies or headers are included. Account names are synthetic, disposable and already deleted."
+  },
+  "deployment": {
+    "workerScript": "blockquest-api",
+    "environment": "default / top-level production (wrangler.toml has no [env.*]; deploy used no --env)",
+    "route": "none — no zone route, no custom domain; workers.dev only",
+    "endpoint": "https://blockquest-api.yanbing2004.workers.dev",
+    "sourceCommit": "cbf4a10597181c339602088c88b1e30483cc0f6a",
+    "sourceTreeNote": "Deployed from a branch whose worker/ tree is byte-identical to cbf4a10 (git diff cbf4a10 -- worker/ is empty).",
+    "command": "cd worker && npx --yes wrangler@4 deploy (wrangler 4.159.0, Node 22)",
+    "deployedAtUtc": "2026-12-01T23:03:44.206163Z",
+    "deploymentId": "e6aacd1a-b3d2-41cc-a488-313069239dc5",
+    "versionId": "01bee0c5-a8a6-4d24-a9de-2cb299e069f0",
+    "versionNumber": 5,
+    "previousVersionId": "7ef51777-cdda-4220-aca1-59729c0c71ca",
+    "previousVersionNumber": 4,
+    "previousDeployedAtUtc": "2026-11-01T13:07:35.282692Z",
+    "traffic": "100% to version 5",
+    "bindingsUnchanged": [
+      {
+        "name": "ALLOWED_ORIGINS",
+        "type": "plain_text",
+        "unchanged": true
+      },
+      {
+        "name": "DB",
+        "type": "d1",
+        "databaseId": "d57c6538-1d80-4e27-9b16-10f44cf05f69",
+        "unchanged": true
+      },
+      {
+        "name": "TOKEN_SECRET",
+        "type": "secret_text",
+        "valueAccessed": false,
+        "unchanged": true
+      }
+    ],
+    "compatibilityDate": "2026-11-01",
+    "compatibilityFlags": [],
+    "deployedBundleCheck": {
+      "contractRulePresent (2,24)": true,
+      "charsetRulePresent (A-Za-z0-9 _-)": true,
+      "oldLengthGuardPresent (trimmedName.length > 20)": false,
+      "isValidAccountNameCallPresent": true
+    }
+  },
+  "cases": [
+    {
+      "id": "A",
+      "alias": "A-2char",
+      "scenario": "A Create 2 characters + login + delete",
+      "accountNameSynthetic": "YC",
+      "targetLength": 2,
+      "status": "PASS",
+      "authenticated": true,
+      "observedNameLength": 2,
+      "greetingMatches": true,
+      "createResponse": [
+        {
+          "method": "POST",
+          "path": "/create",
+          "status": 200,
+          "ok": true
+        }
+      ],
+      "meResponse": [
+        {
+          "method": "GET",
+          "path": "/me",
+          "status": 200,
+          "ok": true
+        }
+      ],
+      "loginResponse": [
+        {
+          "method": "POST",
+          "path": "/login",
+          "status": 200,
+          "ok": true
+        }
+      ],
+      "deleteResponse": [
+        {
+          "method": "DELETE",
+          "path": "/player",
+          "status": 200,
+          "ok": true
+        }
+      ],
+      "cleanup": {
+        "currentAfterDelete": "",
+        "saltDiffersNonexistent": true,
+        "deleted": true
+      },
+      "network": [
+        {
+          "method": "POST",
+          "path": "/salt"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/salt"
+        },
+        {
+          "method": "POST",
+          "path": "/create"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/create"
+        },
+        {
+          "method": "GET",
+          "path": "/me"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/me"
+        },
+        {
+          "method": "POST",
+          "path": "/salt"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/salt"
+        },
+        {
+          "method": "POST",
+          "path": "/login"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/login"
+        },
+        {
+          "method": "GET",
+          "path": "/me"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/me"
+        },
+        {
+          "method": "POST",
+          "path": "/salt"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/salt"
+        },
+        {
+          "method": "DELETE",
+          "path": "/player"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/player"
+        },
+        {
+          "method": "POST",
+          "path": "/salt"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/salt"
+        },
+        {
+          "method": "POST",
+          "path": "/salt"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/salt"
+        }
+      ],
+      "screenshots": [
+        "A-2char-create-authenticated.png",
+        "A-2char-login-authenticated.png",
+        "A-2char-deleted.png"
+      ]
+    },
+    {
+      "id": "B",
+      "alias": "B-24char",
+      "scenario": "B Create 24 characters + login + delete",
+      "accountNameSynthetic": "NiceXMHKQK9LQ34QWTE7T6KG",
+      "targetLength": 24,
+      "status": "PASS",
+      "authenticated": true,
+      "observedNameLength": 24,
+      "greetingMatches": true,
+      "createResponse": [
+        {
+          "method": "POST",
+          "path": "/create",
+          "status": 200,
+          "ok": true
+        }
+      ],
+      "meResponse": [
+        {
+          "method": "GET",
+          "path": "/me",
+          "status": 200,
+          "ok": true
+        }
+      ],
+      "loginResponse": [
+        {
+          "method": "POST",
+          "path": "/login",
+          "status": 200,
+          "ok": true
+        }
+      ],
+      "deleteResponse": [
+        {
+          "method": "DELETE",
+          "path": "/player",
+          "status": 200,
+          "ok": true
+        }
+      ],
+      "cleanup": {
+        "currentAfterDelete": "",
+        "saltDiffersNonexistent": true,
+        "deleted": true
+      },
+      "network": [
+        {
+          "method": "POST",
+          "path": "/salt"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/salt"
+        },
+        {
+          "method": "POST",
+          "path": "/create"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/create"
+        },
+        {
+          "method": "GET",
+          "path": "/me"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/me"
+        },
+        {
+          "method": "POST",
+          "path": "/salt"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/salt"
+        },
+        {
+          "method": "POST",
+          "path": "/login"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/login"
+        },
+        {
+          "method": "GET",
+          "path": "/me"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/me"
+        },
+        {
+          "method": "POST",
+          "path": "/salt"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/salt"
+        },
+        {
+          "method": "DELETE",
+          "path": "/player"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/player"
+        },
+        {
+          "method": "POST",
+          "path": "/salt"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/salt"
+        },
+        {
+          "method": "POST",
+          "path": "/salt"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/salt"
+        }
+      ],
+      "screenshots": [
+        "B-24char-create-authenticated.png",
+        "B-24char-login-authenticated.png",
+        "B-24char-deleted.png"
+      ]
+    },
+    {
+      "id": "C",
+      "alias": "C-1char",
+      "scenario": "C Create 1 character rejected client-side",
+      "input": "Q",
+      "status": "PASS",
+      "statusText": "Use 2–24 letters, numbers, spaces, _ or -.",
+      "noCreateRequest": true,
+      "network": [],
+      "screenshots": [
+        "C-1char-rejected.png"
+      ]
+    },
+    {
+      "id": "D",
+      "alias": "D-25char",
+      "scenario": "D Create 25 characters rejected client-side",
+      "inputLength": 25,
+      "status": "PASS",
+      "statusText": "Use 2–24 letters, numbers, spaces, _ or -.",
+      "noCreateRequest": true,
+      "network": [],
+      "screenshots": [
+        "D-25char-rejected.png"
+      ]
+    },
+    {
+      "id": "D2",
+      "alias": "D2-25typed",
+      "scenario": "D2 Typing 25 chars (maxlength)",
+      "typedValueLength": 24,
+      "status": "PASS",
+      "note": "maxlength=24 truncates typing; not submitted, to avoid creating an account here.",
+      "screenshots": [
+        "D2-25typed-typed.png"
+      ]
+    },
+    {
+      "id": "E1",
+      "alias": "E1-symbol",
+      "scenario": "E1 Create disallowed symbol rejected",
+      "input": "Bob!",
+      "status": "PASS",
+      "statusText": "Use 2–24 letters, numbers, spaces, _ or -.",
+      "noCreateRequest": true,
+      "network": [],
+      "screenshots": [
+        "E1-symbol-rejected.png"
+      ]
+    },
+    {
+      "id": "E2",
+      "alias": "E2-unicode",
+      "scenario": "E2 Create non-ASCII rejected",
+      "input": "小明",
+      "status": "PASS",
+      "statusText": "Use 2–24 letters, numbers, spaces, _ or -.",
+      "noCreateRequest": true,
+      "network": [],
+      "screenshots": [
+        "E2-unicode-rejected.png"
+      ]
+    },
+    {
+      "id": "F",
+      "alias": "F-legacy",
+      "scenario": "F Login real legacy account",
+      "status": "BLOCKED",
+      "reason": "No authorized pre-existing legacy account/fixture; creating legacy records in production is forbidden by the issue."
+    },
+    {
+      "id": "F2",
+      "alias": "F2-legacy-supp",
+      "scenario": "F2 Login non-ASCII name reaches server (supplementary)",
+      "status": "PASS",
+      "statusText": "Player name or PIN is incorrect.",
+      "loginResponse": [
+        {
+          "method": "POST",
+          "path": "/login",
+          "status": 401,
+          "ok": false,
+          "error": "bad_credentials"
+        }
+      ],
+      "network": [
+        {
+          "method": "POST",
+          "path": "/salt"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/salt"
+        },
+        {
+          "method": "POST",
+          "path": "/login"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/login"
+        }
+      ],
+      "screenshots": [
+        "F2-login-legacy-supplementary.png"
+      ]
+    }
+  ],
+  "directWorkerChecks": [
+    {
+      "input": "1 character",
+      "result": "HTTP 400 {\"ok\":false,\"error\":\"bad_request\"}"
+    },
+    {
+      "input": "25 characters",
+      "result": "HTTP 400 {\"ok\":false,\"error\":\"bad_request\"}"
+    },
+    {
+      "input": "Bob!",
+      "result": "HTTP 400 {\"ok\":false,\"error\":\"bad_request\"}"
+    },
+    {
+      "input": "小明",
+      "result": "HTTP 400 {\"ok\":false,\"error\":\"bad_request\"}"
+    }
+  ],
+  "cleanup": {
+    "syntheticAccountsCreated": [
+      "A (2-char)",
+      "B (24-char)"
+    ],
+    "syntheticAccountsDeleted": [
+      "A (2-char)",
+      "B (24-char)"
+    ],
+    "method": "Supported Delete-account flow in the app: DELETE /player -> 200 {\"ok\":true}; local state cleared; dialog \"Account deleted…\"",
+    "verification": "Two /salt calls per name returned different (random) 16-byte salts after deletion, proving no player row remains. Re-checked externally with curl after the run: both names GONE.",
+    "negativeInputsCreatedRows": false,
+    "note": "The direct Worker 400 checks used invalid names only, so they created no rows."
+  },
+  "defectStatus": {
+    "id": "TEST-009-DEFECT-1",
+    "status": "FIXED IN PRODUCTION",
+    "fix": "Worker redeployed at version 5 (2026-12-01T23:03:44Z), now executing worker/src/validation.js.",
+    "acceptance": "2-char and 24-char creation both succeed against the real production endpoint; invalid names are rejected client-side with no /create request and are also rejected by the Worker directly with the stable 400; ordinary login still works; legacy login remains BLOCKED."
+  }
+}
