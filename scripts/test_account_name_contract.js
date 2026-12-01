@@ -6,6 +6,10 @@
  * one rule, normalization order, and the resulting HTTP response on both
  * sides, including boundaries, whitespace and Unicode cases.
  *
+ * Worker route coverage below is an IN-PROCESS route test: it calls
+ * createApp() with a Request and createMemoryStore() in this Node process.
+ * It is not a live network HTTP test against a deployed Worker or D1.
+ *
  * Run with: node scripts/test_account_name_contract.js
  */
 const fs = require('fs');
@@ -113,8 +117,9 @@ function extractFunction(source, fnName) {
       assert.strictEqual(worker.normalizeAccountName(c.raw), c.normalized, `worker normalize: ${c.label}`);
     }
 
-    // Drive the real /create route so the contract test also pins the
-    // authoritative HTTP response, not just the helper function.
+    // Drive the in-process /create route so the contract test also pins the
+    // authoritative HTTP response, not just the helper function. This is not
+    // a live network call against a deployed Worker or D1.
     const store = createMemoryStore();
     const app = createApp({
       store,
@@ -166,6 +171,91 @@ function extractFunction(source, fnName) {
     const aboveMax = await create('A'.repeat(25));
     assert.strictEqual(aboveMax.status, 400, '25-character name must be rejected');
     pass('reported 24-vs-20 mismatch is fixed end to end');
+  }
+
+  // Client submit path: the strict rule applies to creation only. Login keeps
+  // the non-empty check so legacy one-character / non-ASCII Worker accounts
+  // can still reach cloudLogin, matching the Worker /login contract.
+  {
+    const submitSrc = extractFunction(html, 'submitAccount');
+
+    const makeSubmit = (rawName, calls) => {
+      const elements = {
+        accountName: { value: rawName },
+        accountPin: { value: '1234' },
+        accountStatus: { textContent: '' },
+        accountSubmit: { disabled: false }
+      };
+      const run = new Function(
+        'document', 'cloudApi', 'progress', 'blipola', 'window', 'localStorage', 'console',
+        'getCurrentAccount', 'flushCloudProgressSync', 'setCloudSyncStatus', 'mergeProgress',
+        'cloudCreate', 'cloudLogin', 'cacheAccount', 'ensureNormalizedAuth',
+        'accountProgressKey', 'canAttemptLogin', 'recordLoginFailure',
+        'clearLoginFailures', 'mergeLoginProgress', 'cloudSaveProgress',
+        'closeAccountModal', 'renderAccountBar', 'loadProgress', 'render',
+        `const ACCOUNT_NAME_RE = new RegExp(${JSON.stringify(clientRule)});\n` +
+        `${clientSrc}\n${submitSrc}\nreturn submitAccount;`
+      )(
+        { getElementById: (id) => elements[id] },
+        { ready: true },
+        {},
+        null,
+        { BlipolaClassroom: { create: () => ({}) } },
+        { getItem: () => null, setItem: () => {} },
+        console,
+        () => null,
+        async () => ({ ok: true }),
+        () => {},
+        (a, b) => a || b || {},
+        async (name) => { calls.push({ mode: 'create', name }); return { ok: true, data: { name, progress: {} } }; },
+        async (name) => { calls.push({ mode: 'login', name }); return { ok: true, acct: { name, progress: {} } }; },
+        () => {},
+        async () => ({ ok: true }),
+        (key) => key,
+        () => true,
+        () => {},
+        () => {},
+        (a, b, c) => b || a || c || {},
+        async () => ({ ok: true }),
+        () => {},
+        () => {},
+        () => ({}),
+        () => {}
+      );
+      return { elements, run };
+    };
+
+    const runCase = async (mode, rawName) => {
+      const calls = [];
+      const ctx = makeSubmit(rawName, calls);
+      ctx.run(mode);
+      await new Promise((resolve) => setImmediate(resolve));
+      return { calls, status: ctx.elements.accountStatus.textContent };
+    };
+
+    const strictMessage = 'Use 2–24 letters, numbers, spaces, _ or -.';
+    const legacyName = '小明';
+
+    const legacyCreate = await runCase('create', legacyName);
+    assert.strictEqual(legacyCreate.calls.length, 0, 'legacy name must not reach cloudCreate');
+    assert.strictEqual(legacyCreate.status, strictMessage);
+
+    const legacyLogin = await runCase('login', legacyName);
+    assert.deepStrictEqual(legacyLogin.calls, [{ mode: 'login', name: legacyName }],
+      'legacy name must reach cloudLogin');
+    assert.notStrictEqual(legacyLogin.status, strictMessage);
+
+    const oneCharLogin = await runCase('login', 'A');
+    assert.deepStrictEqual(oneCharLogin.calls, [{ mode: 'login', name: 'A' }]);
+
+    const validCreate = await runCase('create', 'Alice');
+    assert.deepStrictEqual(validCreate.calls, [{ mode: 'create', name: 'Alice' }]);
+
+    const emptyLogin = await runCase('login', '   ');
+    assert.strictEqual(emptyLogin.calls.length, 0, 'empty name must not reach cloudLogin');
+    assert.strictEqual(emptyLogin.status, 'Enter your player name.');
+
+    pass('client submit: strict on create, non-empty on login (legacy names reach cloudLogin)');
   }
 })().catch((err) => {
   console.error(err && err.stack ? err.stack : err);
