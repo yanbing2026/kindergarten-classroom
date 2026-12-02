@@ -149,20 +149,28 @@ curl -si -X OPTIONS "$BASE/create" \
 BASE=https://blockquest-api.yanbing2004.workers.dev
 VERIFIER="smoke-test-verifier-0000000000000000000"   # 服务端只当作不透明字符串存储
 TOKEN=""
+BODY=""    # 当前响应体所在的临时文件（全局，供 EXIT trap 清理）
 
 fail() { echo "FAILED: $* — 不要继续；已建的账号必须立刻删掉或报告"; exit 1; }
 
+# 响应体里可能有 bearer token / 账号资料，任何退出路径都必须删掉临时文件：
+# 正常结束、fail（exit 1）、Ctrl-C（SIGINT）都会触发 EXIT trap；SIGKILL 捕获不了。
+cleanup() { [ -n "$BODY" ] && rm -f "$BODY"; }
+trap cleanup EXIT
+
 # 发请求：$1=方法 $2=URL $3=期望 HTTP 码 $4=标签。请求体从 stdin 传（空则不带），
-# 有 $TOKEN 时自动加 Authorization。响应体写进全局 $BODY，调用方用完 rm。
+# 有 $TOKEN 时自动加 Authorization。响应体写进全局 $BODY（同一时刻最多一个文件，
+# 下次调用前先删上一个），调用方用 jcheck 读完即可，不需要自己 rm。
 fetch() {
   local method="$1" url="$2" want="$3" label="$4" code payload
+  cleanup                       # 丢掉上一个响应体
   BODY=$(mktemp) || fail "mktemp 失败"
   payload=$(cat)
   local args=(-s -o "$BODY" -w '%{http_code}' -X "$method" "$url" -H 'Content-Type: application/json')
   [ -n "$TOKEN" ] && args+=(-H "Authorization: Bearer $TOKEN")
   [ -n "$payload" ] && args+=(-d "$payload")
   code=$(curl "${args[@]}")
-  [ "$code" = "$want" ] || { rm -f "$BODY"; fail "$label 返回 HTTP $code（期望 $want）"; }
+  [ "$code" = "$want" ] || fail "$label 返回 HTTP $code（期望 $want）"
 }
 
 # 用真正的 JSON parser 校验 $BODY：$1=模式(salt|token|name|ok) $2=标签 [$3=期望名字]。
@@ -170,7 +178,7 @@ fetch() {
 # salt|token|name 模式把取到的值打到 stdout；调用方必须用 `|| fail ...` 接住失败。
 jcheck() {
   python3 - "$BODY" "$1" "$2" "${3:-}" <<'PY'
-import json, re, sys
+import base64, binascii, json, sys
 
 path, mode, label = sys.argv[1], sys.argv[2], sys.argv[3]
 expected = sys.argv[4] or None
@@ -192,8 +200,15 @@ if mode == "ok":
     pass
 elif mode == "salt":
     value = obj.get("salt")
-    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9+/=]{16,}", value):
-        die("salt 缺失或不是合法的 base64 字符串")
+    if not isinstance(value, str):
+        die("salt 缺失或不是字符串")
+    # 不只看字符集：真正 base64 解码一次，并断言长度就是服务端 randomSalt(16) 的 16 字节。
+    try:
+        raw = base64.b64decode(value, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        die("salt 不是有效的 base64（%s）" % exc)
+    if len(raw) != 16:
+        die("salt 解码后是 %d 字节，期望 16" % len(raw))
     print(value)
 elif mode == "token":
     value = obj.get("token")
@@ -220,23 +235,19 @@ for NAME in "$NAME24" "$NAME2"; do
   TOKEN=""
   fetch POST "$BASE/salt" 200 "POST /salt（$NAME）" <<< "{\"name\":\"$NAME\"}"
   SALT=$(jcheck salt "POST /salt（$NAME）") || fail "POST /salt 的响应不合格（$NAME）"
-  rm -f "$BODY"
 
   fetch POST "$BASE/create" 200 "POST /create（$NAME）" \
     <<< "{\"name\":\"$NAME\",\"pinVerifier\":\"$VERIFIER\",\"salt\":\"$SALT\"}"
   TOKEN=$(jcheck token "POST /create（$NAME）") || fail "create 没有返回可用 token（$NAME）"
-  rm -f "$BODY"
   echo "create ${#NAME} chars: ok"
 
   fetch GET "$BASE/me" 200 "GET /me（$NAME）"
   jcheck name "GET /me（$NAME）" "$NAME" >/dev/null || fail "GET /me 没有回显完整名字（$NAME）"
-  rm -f "$BODY"
   echo "me echoes the full ${#NAME}-char name"
 
   # 删除：DELETE /player 需要同一个 pinVerifier
   fetch DELETE "$BASE/player" 200 "DELETE /player（$NAME）" <<< "{\"pinVerifier\":\"$VERIFIER\"}"
   jcheck ok "DELETE /player（$NAME）" >/dev/null || fail "DELETE /player 没返回 ok:true（$NAME）"
-  rm -f "$BODY"
   TOKEN=""
   echo "deleted"
 
@@ -244,10 +255,8 @@ for NAME in "$NAME24" "$NAME2"; do
   # 再比较这两个 salt 值 —— 不能比原始响应，否则两次失败但响应体不同也会"通过"。
   fetch POST "$BASE/salt" 200 "清理证明 /salt #1（$NAME）" <<< "{\"name\":\"$NAME\"}"
   A=$(jcheck salt "清理证明 /salt #1（$NAME）") || fail "清理证明第 1 次 /salt 不合格（$NAME）"
-  rm -f "$BODY"
   fetch POST "$BASE/salt" 200 "清理证明 /salt #2（$NAME）" <<< "{\"name\":\"$NAME\"}"
   B=$(jcheck salt "清理证明 /salt #2（$NAME）") || fail "清理证明第 2 次 /salt 不合格（$NAME）"
-  rm -f "$BODY"
   [ "$A" != "$B" ] || fail "两次 /salt 返回同一个 salt —— $NAME 的玩家行可能还在"
   echo "cleanup OK"
 done
@@ -255,14 +264,23 @@ echo "all checks passed"
 ```
 
 每一处失败都用 `exit 1` 终止（包括 HTTP 码不符、响应不是有效 JSON、`ok` 不是 `true`、
-字段缺失或类型不对、`/me` 没回显完整名字、delete 失败、清理证明失败），所以最后一行
-`all checks passed` 才是真的通过；只看中间某行"看着正常"不算。`/me` 必须回显**完整**名字 ——
-21 字符的截断名说明线上还是旧的 1–20 实现。
+字段缺失或类型不对、salt 不是 16 字节 base64、`/me` 没回显完整名字、delete 失败、
+清理证明失败），所以最后一行 `all checks passed` 才是真的通过；只看中间某行"看着正常"不算。
+`/me` 必须回显**完整**名字 —— 21 字符的截断名说明线上还是旧的 1–20 实现。
 
-响应校验用**真正的 JSON parser**（`python3 -c json.load`），不是正则：`sed`/`grep` 会把
+响应校验用**真正的 JSON parser**（`python3` 标准库 `json.load`），不是正则：`sed`/`grep` 会把
 `not-json "salt":"AbCdEf0123456789==" trailing-garbage` 这类 200 响应当成有效 salt。
 `jcheck` 因此分四步：能否 `json.load` → 顶层是否 object → `ok` 是否**严格**为布尔 `true`
 （`"true"` 字符串不算）→ 字段是否存在且类型正确。需要 `python3`（仓库工具链本来就用它）。
+
+`salt` 光匹配 `[A-Za-z0-9+/=]` 只证明"字符像 base64"，不证明"是合法 base64"。所以 `jcheck`
+还会用 `base64.b64decode(value, validate=True)` 真解码一次，并要求**解码后恰好 16 字节** ——
+这正是服务端 `randomSalt(16)` 的产物，随机的 12 字节串或填充错位的串都会被拒。
+
+响应体里可能出现 bearer token 和账号资料，因此临时文件由 `trap cleanup EXIT` 保证删除：
+正常结束、`fail`（`exit 1`）、Ctrl-C（SIGINT）都走同一条路径（`SIGKILL` 无法捕获，这是
+shell 的限制）。`fetch()` 每次 `mktemp` 前先调 `cleanup` 删掉上一个，所以任何时刻最多只有
+一个临时文件，循环里不需要（也不应该）自己 `rm`。
 
 清理证明再**比较两次独立请求取到的 salt 值**，而不是比较原始响应：两次都失败、但错误响应里
 带着不同 request id / 时间戳时，比原始响应会假通过。
