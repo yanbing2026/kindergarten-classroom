@@ -4,7 +4,8 @@
 
 ## 这是什么
 面向平板的**单页幼儿园 / 一年级 / 二年级补充学习 PWA**（字母、数字、英语、中文、西语、数学、科学、社会、写作），
-离线优先，朗读用浏览器内置 TTS，**无外部 AI API、无应用服务器**。
+离线优先，朗读用浏览器内置 TTS，**无外部 AI API**。账号 / 云同步走一个 Cloudflare Workers API
+（`worker/` + D1），仓库里没有自建服务器；后端契约见 `docs/cloud-backend-d1.md`。
 线上：https://blockquest-classroom.pages.dev/
 
 > 历史地址 `https://yanbing2026.github.io/kindergarten-classroom/` 仍可能在线，但**不是发布目标**，也可能长期停在旧版本。
@@ -16,13 +17,31 @@
 ## 测试
 ```bash
 python3 tools/validate_content.py                 # 内容校验（含 G1/G2 题库深度，需 node 才能跑题库部分）
-node --check <file>                               # 对 js/、shared/、data/*.js 与 sw.js 逐个跑
+node --check path/to/file.js                      # 对 js/、shared/、data/*.js、worker/src/*.js 与 sw.js 逐个跑
 for t in scripts/test_*.js; do node "$t" || exit 1; done
 ```
 CI：`.github/workflows/validate.yml`（push + PR 自动跑；**所有** `scripts/test_*.js` 与内容校验都阻断）。
 
-## 发布
-**合并进 `main` = 上线。** `.github/workflows/deploy-pages.yml` 在 push 到 `main` 时用 wrangler
+**用 Node 22 跑测试。** 工作流里是 `node-version: 22`；`test_cloud_backend.js` 与
+`test_account_name_contract.js` 用到全局 `crypto`，在 Node 18 上会报
+`ReferenceError: crypto is not defined`（看起来像代码坏了，其实只是 Node 版本低）。
+
+## 发布（两个独立目标：Pages 与 Worker）
+
+**合并进 `main` 只部署静态站；API Worker 不会跟着上线。**
+完整手册（发布矩阵、预检、部署后验证、回滚）见 `docs/release-runbook.md`。
+
+| 目标 | 标识 | 谁部署 | 触发 |
+| --- | --- | --- | --- |
+| 静态站 | Cloudflare Pages 项目 `blockquest-classroom` | `.github/workflows/deploy-pages.yml` | push 到 `main` 自动 |
+| API | Worker `blockquest-api`（default/生产，无自定义路由） | 人，手动 `cd worker && npx wrangler deploy` | 改了 `worker/**` 之后，需 owner 明确批准 |
+| 数据库 | D1 `blockquest-classroom`（`worker/schema.sql`） | 人，`wrangler d1 execute --remote` | 只在改 schema 时执行，**不是部署** |
+
+**Pages 绿灯 ≠ 发布完成。** 只改了 `worker/**` 的 PR，合并后线上 API 仍是旧版本。
+2026-12-01 的教训：客户端先发了 2–24 字符账号名规则，Worker 还是旧的 1–20，线上 21–24 字符全部创建失败。
+
+### Pages（静态站）
+`.github/workflows/deploy-pages.yml` 在 push 到 `main` 时用 wrangler
 把该提交的跟踪树直传到 Cloudflare Pages（项目 `blockquest-classroom`），部署前先跑与 `validate.yml`
 一致的阻断门（JS 语法、内联脚本、全部 `scripts/test_*.js`、内容校验）。需要 repo secrets
 `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID`（缺任一，job 会在第一步显式失败）。
@@ -46,7 +65,23 @@ CI：`.github/workflows/validate.yml`（push + PR 自动跑；**所有** `script
 5. GitHub Pages 站点配置与旧分支的故事只作历史教训保留在 `docs/pages-recovery.md`，
    **不要**再把 `gh api .../pages` 当成当前发布机制。
 
-## 账号后端（Supabase）
+### Worker（API）
+1. **单独一步，手动，需批准**：`cd worker && npx wrangler deploy`（Node 22，`wrangler@4`）。
+   合并 Pages 的 PR 不会部署它，也不要假设它会自动跟上。
+2. 预检、部署后验证（版本 ID / 部署 ID / 冒烟 / 正向契约）与回滚命令全在
+   `docs/release-runbook.md`，以那份为准。
+3. 部署后把 version id、deployment id、时间补进 runbook 的部署记录表。
+4. 回滚用 `npx wrangler rollback <version-id>`，同样需要 owner 批准；它不会回滚 D1 数据。
+
+## 账号后端（当前是 Worker + D1；下面是 Supabase 历史）
+
+**当前生产后端是 `worker/`（Worker `blockquest-api`）+ D1 `blockquest-classroom`**，
+契约见 `docs/cloud-backend-d1.md`，发布方式见 `docs/release-runbook.md`。
+下面这节只作为旧 Supabase 方案的历史记录与"万一要重建"的参考保留，**不要再按它接线上后端**。
+
+<details>
+<summary>历史：Supabase 方案（2026-11 已下线）</summary>
+
 账号 / 云同步走 Supabase（项目 URL 与 publishable key 写死在 `index.html` 的 `initSupabase()` 里；
 表结构与 RPC 在 `supabase/migrations/002–009`，其中 009 是枚举防护 + 限流 + `rotate_pin` /
 `delete_player` / `release_player_auth`）。**注意仓库里没有 `001`**：`players` 表 + `kc_current_account`
@@ -57,6 +92,8 @@ CI：`.github/workflows/validate.yml`（push + PR 自动跑；**所有** `script
 线上表现：创建/登录返回 "Network error, try again."，应用本身不崩、本地进度（`kc_progress_v1`）不受影响。
 恢复顺序：重建项目 → 依次执行 001–009 → 把新的 project URL + publishable key 替换进 `initSupabase()` →
 bump `APP_VERSION`（PostgREST 端点变了，缓存必须换）。
+
+</details>
 
 ## 绝不手改的生成文件
 本仓库**没有生成文件**，全部是手写源。但有两条硬约束：

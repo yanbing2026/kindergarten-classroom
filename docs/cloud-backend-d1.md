@@ -13,10 +13,14 @@
 
 | 件 | 位置 | 说明 |
 |---|---|---|
-| Worker | `worker/`（`src/index.js`、`src/auth.js`、`src/store.js`） | 唯一的 API 入口，`https://blockquest-api.yanbing2004.workers.dev`（已部署 2026-11-01） |
+| Worker | `worker/`（`src/index.js`、`src/auth.js`、`src/store.js`） | 唯一的 API 入口，`https://blockquest-api.yanbing2004.workers.dev`；当前部署版本与时间见 `docs/release-runbook.md` 的部署记录 |
 | 数据库 | D1 `blockquest-classroom` | SQLite；`schema.sql` 已应用，database_id `d57c6538-1d80-4e27-9b16-10f44cf05f69` |
-| 密钥 | `wrangler secret put TOKEN_SECRET` | 本机副本 `~/.hermes/state/kc_worker_secret.txt`（600） |
+| 密钥 | `wrangler secret put TOKEN_SECRET` | 只存在于 Cloudflare；值不落仓库、不写进任何文档（注入方式见 `worker/README.md` §2） |
 | 客户端 | `js/cloud-api.js`（新）+ `index.html` + `js/data-layer.js` | 用 `fetch` 替代 supabase-js |
+
+> **部署 ≠ 迁移**：Worker 用 `npx wrangler deploy` 发布，D1 只通过 `wrangler d1 execute --remote`
+> 应用 `schema.sql`；两者都**独立于** Pages，合并进 `main` 不会发布其中任何一个。
+> 发布矩阵与命令见 `docs/release-runbook.md`。
 
 ## 不变的东西（务必保持）
 
