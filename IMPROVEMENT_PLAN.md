@@ -33,14 +33,15 @@
 ## 0.1 部署记录（2026-11-01 已完成）
 
 - PR #69 于 2026-11-01 11:57Z 合并进 `main`（`1aa85a4`），`Validate` 绿。
-- 走**账号级 API token**（不需要 Cloudflare 连接器）：`GET …/upload-token` → `pages_deploy.py upload`
-  → `POST /accounts/{id}/pages/projects/blockquest-classroom/deployments`（multipart：`manifest` +
-  `branch=main` + `commit_hash`）。deployment `98212a38-57d2-464a-8c85-f8a981506d65`，stage `deploy: success`。
-- `pages_deploy.py verify`：**170/170 路径 200 且逐字节相同，anomalies 0**。
+- 通过仓库外的受控运维渠道完成 Cloudflare Pages 手动重推，deployment `98212a38-57d2-464a-8c85-f8a981506d65`，stage `deploy: success`。
+- 全站 170/170 路径 HTTP 200 且逐字节相同，anomalies 0。
 - 四条哈希两两相等：`index.html` `38cc9219dfc843b9…df2920e`、`sw.js` `0bc2474621efee6e…0885197b`
   （本地导出树 vs 线上实际取回）。
 - 线上实测：`APP_VERSION = 'v2-20261101-audit-final'`、Grade 2 显示 `PLAY NOW`、`/grade-2/` 返回
   自己的文档（不再是 iframe）、SW 缓存 **33/33** 项、Grade 2 数学题可答且计分、控制台 0 错误。
+
+> 具体部署操作（凭据、脚本、API 请求、上传协议）属于内部运维流程，通过仓库外的
+> owner-only 受控渠道管理，不在本公开文档中记录。
 
 仍未完成 / 新发现：
 
@@ -101,7 +102,7 @@ curl -sL https://blockquest-classroom.pages.dev/shared/grade-page.js | grep ifra
 - `docs/pages-recovery.md` 写的是 Cloudflare Pages **手动直传**，并强调"合并进 `main` 不会自动上线"。
 
 **动作（PR-A，半天）：**
-1. 按 `docs/pages-recovery.md` 重新部署 `main`，跑完 `pages_deploy.py verify`（逐文件 sha 比对，`/x/index.html` 记得 `-L`）。
+1. 按 `docs/pages-recovery.md` 重新部署 `main`，完成全站逐路径哈希比对（`/x/index.html` 记得 `-L`）。
 2. 在 `docs/pages-recovery.md` 的验证清单顶部加一条："**`index.html` 与 `sw.js` 必须单独比对**"（本次就是这两个漏了）。
 3. 重写 `AGENTS.md`：域名改成 `blockquest-classroom.pages.dev`；删掉 `pages.yml` 段落；把"合并进 `main` 即上线"改成"合并后需手动/连接器部署并 verify"。
 4. 修正上一版计划中的 4 个事实错误（§7）。
