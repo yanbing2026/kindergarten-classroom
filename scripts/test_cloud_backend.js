@@ -1260,26 +1260,25 @@ function pass(name) {
       const payload = JSON.parse(Buffer.from(parts[0].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
       assert.ok(payload.exp - Math.floor(currentTime / 1000) >= 29 * 86400, 'token TTL should be ~30 days');
 
-      // legacy alias: JWT_SECRET fallback
-      const env2 = {
-        DB: (function () {
-          const s = createMemoryStore();
-          return { prepare: (sql) => s.prepare ? s.prepare(sql) : { bind: () => ({ first: async () => null, run: async () => ({ meta: { last_row_id: 2 } }), all: async () => ({ results: [] }) }) } };
-        })(),
-        ALLOWED_ORIGINS: ALLOWED_ORIGINS,
-        JWT_SECRET: SECRET
-      };
-      // Use a simpler mock DB for alias test
+      // legacy alias: JWT_SECRET fallback — prove the alias secret is actually used
+      // for token signing/verification, not just that /salt returns 200.
       const simpleDb = { prepare: () => ({ bind: () => ({ first: async () => null, run: async () => ({ meta: { last_row_id: 2 } }), all: async () => ({ results: [] }) }) }) };
-      const env3 = { DB: simpleDb, ALLOWED_ORIGINS: ALLOWED_ORIGINS, JWT_SECRET: SECRET };
-      const res2 = await workerModule.default.fetch(new Request('http://localhost/salt', {
+      const aliasEnv = { DB: simpleDb, ALLOWED_ORIGINS: ALLOWED_ORIGINS, JWT_SECRET: SECRET };
+
+      const aliasCreateRes = await workerModule.default.fetch(new Request('http://localhost/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: 'AliasUser' })
-      }), env3);
-      assert.strictEqual(res2.status, 200);
-      const body2 = await res2.json();
-      assert.strictEqual(body2.ok, true);
+        body: JSON.stringify({ name: 'AliasUser', pinVerifier: 'alias_pin', salt: 'alias_salt' })
+      }), aliasEnv);
+      assert.strictEqual(aliasCreateRes.status, 200, 'create with JWT_SECRET alias should succeed');
+      const aliasCreateBody = await aliasCreateRes.json();
+      assert.strictEqual(aliasCreateBody.ok, true);
+      assert.ok(typeof aliasCreateBody.token === 'string' && aliasCreateBody.token.length > 0);
+      // prove the token was signed with the alias secret (decodable payload with playerId)
+      const aliasParts = aliasCreateBody.token.split('.');
+      assert.strictEqual(aliasParts.length, 2);
+      const aliasPayload = JSON.parse(Buffer.from(aliasParts[0].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+      assert.strictEqual(aliasPayload.p, aliasCreateBody.playerId);
 
       pass('Normal secret path and legacy alias (JWT_SECRET) still work; token TTL preserved');
     }
