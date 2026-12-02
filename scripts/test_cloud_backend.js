@@ -17,6 +17,7 @@ function pass(name) {
 (async () => {
   // Dynamically import ESM worker modules
   const { createApp } = await import('../worker/src/index.js');
+  const workerModule = await import('../worker/src/index.js');
   const { createMemoryStore } = await import('../worker/src/memory-store.js');
   const { signToken, verifyToken, randomSalt, timingSafeEqual, decodePayload } = await import('../worker/src/auth.js');
   const { createStore } = await import('../worker/src/store.js');
@@ -1163,6 +1164,125 @@ function pass(name) {
     assert.strictEqual(over50Body.error, 'bad_request');
 
     pass('POST /goals validates 50 item maximum limit');
+  }
+
+
+  // -------------------------------------------------------------
+  // Test 18: Secret fail-closed (BUG #104)
+  // -------------------------------------------------------------
+  {
+    // createApp must reject missing/empty/whitespace secret
+    const store = createMemoryStore();
+    for (const badSecret of [undefined, null, '', '   ', '\t\n']) {
+      let threw = false;
+      try {
+        createApp({ store, now: () => 1700000000000, secret: badSecret, allowedOrigins: ALLOWED_ORIGINS });
+      } catch (e) {
+        threw = true;
+        assert.ok(e instanceof TypeError, 'expected TypeError for secret ' + JSON.stringify(badSecret));
+      }
+      assert.strictEqual(threw, true, 'createApp must reject secret ' + JSON.stringify(badSecret));
+    }
+    // createApp without secret at all
+    {
+      let threw = false;
+      try {
+        createApp({ store, now: () => 1700000000000, allowedOrigins: ALLOWED_ORIGINS });
+      } catch (e) {
+        threw = true;
+        assert.ok(e instanceof TypeError);
+      }
+      assert.strictEqual(threw, true, 'createApp must reject missing secret');
+    }
+    pass('createApp rejects missing/empty/whitespace secret (fail-closed)');
+
+    // Worker fetch() with all three secrets missing -> 500 server_error, no store access
+    {
+      const store = createMemoryStore();
+      const called = [];
+      const spyStore = new Proxy(store, {
+        get(target, prop) {
+          const v = target[prop];
+          if (typeof v === 'function') {
+            return function (...args) {
+              called.push(prop);
+              return v.apply(target, args);
+            };
+          }
+          return v;
+        }
+      });
+
+      const env = {
+        DB: spyStore,
+        ALLOWED_ORIGINS: ALLOWED_ORIGINS
+        // no TOKEN_SECRET / JWT_SECRET / AUTH_SECRET
+      };
+
+      const reqPaths = ['/salt', '/create', '/login', '/me', '/progress'];
+      for (const p of reqPaths) {
+        const method = (p === '/me') ? 'GET' : 'POST';
+        const init = { method: method, headers: { 'Content-Type': 'application/json' } };
+        if (method === 'POST') {
+          init.body = JSON.stringify({ name: 'NoSecretUser', pinVerifier: 'v', salt: 's', progress: {} });
+        }
+        const res = await workerModule.default.fetch(new Request('http://localhost' + p, init), env);
+        assert.strictEqual(res.status, 500, 'expected 500 for ' + p + ' without secret');
+        const body = await res.json();
+        assert.strictEqual(body.ok, false);
+        assert.strictEqual(body.error, 'server_error');
+      }
+      assert.strictEqual(called.length, 0, 'store must not be accessed when secret is missing');
+      pass('Worker fetch() returns 500 server_error and never touches store when all secrets missing');
+    }
+
+    // Normal secret path still works (alias compatibility preserved)
+    {
+      let currentTime = 1700000000000;
+      const store = createMemoryStore();
+      const app = createApp({
+        store,
+        now: () => currentTime,
+        secret: SECRET,
+        allowedOrigins: ALLOWED_ORIGINS
+      });
+      const createRes = await app(new Request('http://localhost/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'SecretOkUser', pinVerifier: 'secret_ok_pin', salt: 'secret_ok_salt' })
+      }));
+      assert.strictEqual(createRes.status, 200);
+      const { token } = await createRes.json();
+      assert.ok(typeof token === 'string' && token.length > 0);
+
+      const parts = token.split('.');
+      assert.strictEqual(parts.length, 2);
+      const payload = JSON.parse(Buffer.from(parts[0].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+      assert.ok(payload.exp - Math.floor(currentTime / 1000) >= 29 * 86400, 'token TTL should be ~30 days');
+
+      // legacy alias: JWT_SECRET fallback
+      const env2 = {
+        DB: (function () {
+          const s = createMemoryStore();
+          return { prepare: (sql) => s.prepare ? s.prepare(sql) : { bind: () => ({ first: async () => null, run: async () => ({ meta: { last_row_id: 2 } }), all: async () => ({ results: [] }) }) } };
+        })(),
+        ALLOWED_ORIGINS: ALLOWED_ORIGINS,
+        JWT_SECRET: SECRET
+      };
+      // Use a simpler mock DB for alias test
+      const simpleDb = { prepare: () => ({ bind: () => ({ first: async () => null, run: async () => ({ meta: { last_row_id: 2 } }), all: async () => ({ results: [] }) }) }) };
+      const env3 = { DB: simpleDb, ALLOWED_ORIGINS: ALLOWED_ORIGINS, JWT_SECRET: SECRET };
+      const res2 = await workerModule.default.fetch(new Request('http://localhost/salt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'AliasUser' })
+      }), env3);
+      assert.strictEqual(res2.status, 200);
+      const body2 = await res2.json();
+      assert.strictEqual(body2.ok, true);
+
+      pass('Normal secret path and legacy alias (JWT_SECRET) still work; token TTL preserved');
+    }
   }
 
   console.log('\nAll Cloudflare Worker + D1 backend tests PASSED! ✅');
