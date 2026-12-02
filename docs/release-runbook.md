@@ -148,25 +148,66 @@ curl -si -X OPTIONS "$BASE/create" \
 ```bash
 BASE=https://blockquest-api.yanbing2004.workers.dev
 VERIFIER="smoke-test-verifier-0000000000000000000"   # 服务端只当作不透明字符串存储
+TOKEN=""
 
 fail() { echo "FAILED: $* — 不要继续；已建的账号必须立刻删掉或报告"; exit 1; }
 
-# 取 salt：成功时设置全局 SALT，任何失败都 exit 1。
-# 不要在 $(...) 里调用它 —— 那样 exit 只会退出子 shell，脚本会带着空值继续跑。
-# 服务端 salt 是 16 字节 base64：24 字符，形如 "astqGvrEjFon9fDYVTWbdg=="。
-get_salt() {
-  local name="$1" body code salt
-  body=$(mktemp) || fail "mktemp 失败"
-  code=$(curl -s -o "$body" -w '%{http_code}' -X POST "$BASE/salt" \
-    -H 'Content-Type: application/json' -d "{\"name\":\"$name\"}")
-  [ "$code" = "200" ] || { rm -f "$body"; fail "POST /salt 对 $name 返回 HTTP $code"; }
-  salt=$(sed -E 's/.*"salt":"([^"]+)".*/\1/' "$body")
-  rm -f "$body"
-  case "$salt" in
-    ''|*[!A-Za-z0-9+/=]*) fail "POST /salt 对 $name 没有返回可用的 salt" ;;
-  esac
-  [ "${#salt}" -ge 16 ] || fail "POST /salt 对 $name 返回的 salt 太短（${#salt} 字符）"
-  SALT="$salt"
+# 发请求：$1=方法 $2=URL $3=期望 HTTP 码 $4=标签。请求体从 stdin 传（空则不带），
+# 有 $TOKEN 时自动加 Authorization。响应体写进全局 $BODY，调用方用完 rm。
+fetch() {
+  local method="$1" url="$2" want="$3" label="$4" code payload
+  BODY=$(mktemp) || fail "mktemp 失败"
+  payload=$(cat)
+  local args=(-s -o "$BODY" -w '%{http_code}' -X "$method" "$url" -H 'Content-Type: application/json')
+  [ -n "$TOKEN" ] && args+=(-H "Authorization: Bearer $TOKEN")
+  [ -n "$payload" ] && args+=(-d "$payload")
+  code=$(curl "${args[@]}")
+  [ "$code" = "$want" ] || { rm -f "$BODY"; fail "$label 返回 HTTP $code（期望 $want）"; }
+}
+
+# 用真正的 JSON parser 校验 $BODY：$1=模式(salt|token|name|ok) $2=标签 [$3=期望名字]。
+# 不是有效 JSON / 顶层不是 object / ok 不是 true / 字段缺失或类型不对 → 非 0 退出。
+# salt|token|name 模式把取到的值打到 stdout；调用方必须用 `|| fail ...` 接住失败。
+jcheck() {
+  python3 - "$BODY" "$1" "$2" "${3:-}" <<'PY'
+import json, re, sys
+
+path, mode, label = sys.argv[1], sys.argv[2], sys.argv[3]
+expected = sys.argv[4] or None
+
+def die(msg):
+    sys.exit("FAILED: %s: %s" % (label, msg))
+
+try:
+    with open(path, encoding="utf-8") as fh:
+        obj = json.load(fh)
+except Exception as exc:
+    die("响应不是有效 JSON（%s）" % exc)
+if not isinstance(obj, dict):
+    die("响应 JSON 顶层不是 object")
+if obj.get("ok") is not True:
+    die("ok 不是 true（%r）" % (obj.get("ok"),))
+
+if mode == "ok":
+    pass
+elif mode == "salt":
+    value = obj.get("salt")
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9+/=]{16,}", value):
+        die("salt 缺失或不是合法的 base64 字符串")
+    print(value)
+elif mode == "token":
+    value = obj.get("token")
+    if not isinstance(value, str) or not value:
+        die("token 缺失或不是非空字符串")
+    print(value)
+elif mode == "name":
+    value = obj.get("name")
+    if value != expected:
+        die("name 是 %r，期望 %r" % (value, expected))
+    print(value)
+else:
+    die("未知模式 %s" % mode)
+PY
 }
 
 NAME24="Nice$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 20)"
@@ -176,52 +217,58 @@ NAME2="$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 2)"
 echo "samples: ${#NAME24} chars / ${#NAME2} chars"
 
 for NAME in "$NAME24" "$NAME2"; do
-  get_salt "$NAME"
+  TOKEN=""
+  fetch POST "$BASE/salt" 200 "POST /salt（$NAME）" <<< "{\"name\":\"$NAME\"}"
+  SALT=$(jcheck salt "POST /salt（$NAME）") || fail "POST /salt 的响应不合格（$NAME）"
+  rm -f "$BODY"
 
-  CREATE=$(curl -s -X POST "$BASE/create" -H 'Content-Type: application/json' \
-    -d "{\"name\":\"$NAME\",\"pinVerifier\":\"$VERIFIER\",\"salt\":\"$SALT\"}")
-  case "$CREATE" in
-    *'"ok":true'*) echo "create ${#NAME} chars: ok" ;;
-    *) fail "create ${#NAME} chars 失败（不是 ok:true）" ;;
-  esac
+  fetch POST "$BASE/create" 200 "POST /create（$NAME）" \
+    <<< "{\"name\":\"$NAME\",\"pinVerifier\":\"$VERIFIER\",\"salt\":\"$SALT\"}"
+  TOKEN=$(jcheck token "POST /create（$NAME）") || fail "create 没有返回可用 token（$NAME）"
+  rm -f "$BODY"
+  echo "create ${#NAME} chars: ok"
 
-  TOKEN=$(printf '%s' "$CREATE" | sed -E 's/.*"token":"([^"]+)".*/\1/')
-  [ -n "$TOKEN" ] && [ "$TOKEN" != "$CREATE" ] || fail "create 响应里没有 token"
-
-  ME=$(curl -s "$BASE/me" -H "Authorization: Bearer $TOKEN")
-  case "$ME" in
-    *"\"name\":\"$NAME\""*) echo "me echoes the full ${#NAME}-char name" ;;
-    *) fail "GET /me 没有回显完整名字 $(printf '%s' "$ME" | grep -o '"name":"[^"]*"' | head -1)" ;;
-  esac
+  fetch GET "$BASE/me" 200 "GET /me（$NAME）"
+  jcheck name "GET /me（$NAME）" "$NAME" >/dev/null || fail "GET /me 没有回显完整名字（$NAME）"
+  rm -f "$BODY"
+  echo "me echoes the full ${#NAME}-char name"
 
   # 删除：DELETE /player 需要同一个 pinVerifier
-  DEL=$(curl -s -X DELETE "$BASE/player" \
-    -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-    -d "{\"pinVerifier\":\"$VERIFIER\"}")
-  case "$DEL" in
-    *'"ok":true'*) echo "deleted" ;;
-    *) fail "DELETE /player 失败（$NAME）" ;;
-  esac
+  fetch DELETE "$BASE/player" 200 "DELETE /player（$NAME）" <<< "{\"pinVerifier\":\"$VERIFIER\"}"
+  jcheck ok "DELETE /player（$NAME）" >/dev/null || fail "DELETE /player 没返回 ok:true（$NAME）"
+  rm -f "$BODY"
+  TOKEN=""
+  echo "deleted"
 
-  # 清理证明：同名两次 /salt 都必须 HTTP 200 且各自返回合法 salt，
-  # 再比较这两个 salt —— 不能直接比原始响应，否则两次失败但响应体不同也会"通过"。
-  get_salt "$NAME"; A="$SALT"
-  get_salt "$NAME"; B="$SALT"
+  # 清理证明：同名两次 /salt 都必须 HTTP 200、都是有效 JSON 且各自给出合法 salt，
+  # 再比较这两个 salt 值 —— 不能比原始响应，否则两次失败但响应体不同也会"通过"。
+  fetch POST "$BASE/salt" 200 "清理证明 /salt #1（$NAME）" <<< "{\"name\":\"$NAME\"}"
+  A=$(jcheck salt "清理证明 /salt #1（$NAME）") || fail "清理证明第 1 次 /salt 不合格（$NAME）"
+  rm -f "$BODY"
+  fetch POST "$BASE/salt" 200 "清理证明 /salt #2（$NAME）" <<< "{\"name\":\"$NAME\"}"
+  B=$(jcheck salt "清理证明 /salt #2（$NAME）") || fail "清理证明第 2 次 /salt 不合格（$NAME）"
+  rm -f "$BODY"
   [ "$A" != "$B" ] || fail "两次 /salt 返回同一个 salt —— $NAME 的玩家行可能还在"
   echo "cleanup OK"
 done
 echo "all checks passed"
 ```
 
-每一处失败都用 `exit 1` 终止（包括 salt 缺失或 HTTP 非 200、create 不是 `ok:true`、token 缺失、
-`/me` 没回显完整名字、delete 失败、清理证明失败），所以最后一行 `all checks passed`
-才是真的通过；只看中间某行"看着正常"不算。`/me` 必须回显**完整**名字 —— 21 字符的截断名
-说明线上还是旧的 1–20 实现。
+每一处失败都用 `exit 1` 终止（包括 HTTP 码不符、响应不是有效 JSON、`ok` 不是 `true`、
+字段缺失或类型不对、`/me` 没回显完整名字、delete 失败、清理证明失败），所以最后一行
+`all checks passed` 才是真的通过；只看中间某行"看着正常"不算。`/me` 必须回显**完整**名字 ——
+21 字符的截断名说明线上还是旧的 1–20 实现。
 
-清理证明特意**比较两次独立请求的 salt 值**，而不是比较两次原始响应：两次都失败、但错误响应里
-带着不同 request id / 时间戳时，比原始响应会假通过。`get_salt()` 因此把"HTTP 200"、"字段能解析"、
-"值像 base64 salt" 三件事分开校验，任一不满足都 `exit 1`；并且它是普通函数（**不要**放进
-`$(...)`），否则 `exit` 只退出子 shell，主脚本会带着空 `$SALT` 继续跑。
+响应校验用**真正的 JSON parser**（`python3 -c json.load`），不是正则：`sed`/`grep` 会把
+`not-json "salt":"AbCdEf0123456789==" trailing-garbage` 这类 200 响应当成有效 salt。
+`jcheck` 因此分四步：能否 `json.load` → 顶层是否 object → `ok` 是否**严格**为布尔 `true`
+（`"true"` 字符串不算）→ 字段是否存在且类型正确。需要 `python3`（仓库工具链本来就用它）。
+
+清理证明再**比较两次独立请求取到的 salt 值**，而不是比较原始响应：两次都失败、但错误响应里
+带着不同 request id / 时间戳时，比原始响应会假通过。
+
+脚本里的 `fail`/`jcheck` 都在**主 shell** 判定：`jcheck` 只负责打印值或非 0 退出，调用处统一写
+`x=$(jcheck …) || fail …`，不要在子 shell 里 `exit`（那样只退出子 shell，主脚本会带着空变量继续跑）。
 
 规则：只用合成名字，不猜真实用户；token 不要贴进 issue/PR/日志；任何一步失败就停下报告，
 不要继续建号。更完整的一次性检查（建号 → 登录 → 改 PIN → 删号）见仓库根目录的
