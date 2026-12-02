@@ -20,22 +20,23 @@ python3 tools/validate_content.py                 # 内容校验（含 G1/G2 题
 node --check path/to/file.js                      # 对 js/、shared/、data/*.js、worker/src/*.js 与 sw.js 逐个跑
 for t in scripts/test_*.js; do node "$t" || exit 1; done
 ```
-CI：`.github/workflows/validate.yml`（push + PR 自动跑；**所有** `scripts/test_*.js` 与内容校验都阻断）。
+CI：`.github/workflows/validate.yml` 的**配置**是 push + PR 自动跑、所有 `scripts/test_*.js`
+与内容校验都阻断；但**这个 workflow 目前处于 `disabled_manually`，所以现在没有任何自动合并门禁**
+（2026-12-02 核实）。配置存在 ≠ 正在运行。恢复方式：owner 在仓库 Actions 页面重新启用
+`Validate`（或 `POST /repos/<owner>/<repo>/actions/workflows/<workflow-id>/enable`，id 从下面的接口取）。
 
-**先确认 Actions 没被停用。** workflow 可以被手动禁用，此时 `state` 是 `disabled_manually`
-（2026-12-02 实测 `Validate` 就处于该状态），push 和 PR 都**不会**产生任何 check，
-`main` 也不再被 CI 拦住 —— 只有绿灯才算合并门禁，没有 check 不等于通过：
+**合并/发布前先确认它真的在跑**，只有绿灯才算通过，没有 check 不算通过：
 
 ```bash
 curl -s https://api.github.com/repos/yanbing2026/kindergarten-classroom/actions/workflows \
   | grep -E '"name"|"state"'
 ```
 
-停用期间合并前必须本地跑完上面整套命令，并把结果写进 PR。
+预期 `"state": "active"`。仍是 `disabled_manually` 时，必须本地跑完上面整套命令并把结果写进 PR。
 
-**用 Node 22 跑测试。** 工作流里是 `node-version: 22`；`test_cloud_backend.js` 与
-`test_account_name_contract.js` 用到全局 `crypto`，在 Node 18 上会报
-`ReferenceError: crypto is not defined`（看起来像代码坏了，其实只是 Node 版本低）。
+**用 Node 22 跑测试。** 工作流的**配置**是 `node-version: 22`（注意它当前处于停用状态，
+不会替你跑）；`test_cloud_backend.js` 与 `test_account_name_contract.js` 用到全局 `crypto`，
+在 Node 18 上会报 `ReferenceError: crypto is not defined`（看起来像代码坏了，其实只是 Node 版本低）。
 
 ## 发布（两个独立目标：Pages 与 Worker）
 
@@ -54,11 +55,13 @@ curl -s https://api.github.com/repos/yanbing2026/kindergarten-classroom/actions/
 ### Pages（静态站）
 `.github/workflows/deploy-pages.yml` 在 push 到 `main` 时用 wrangler
 把该提交的跟踪树直传到 Cloudflare Pages（项目 `blockquest-classroom`），部署前先跑与 `validate.yml`
-一致的阻断门（JS 语法、内联脚本、全部 `scripts/test_*.js`、内容校验）。需要 repo secrets
+内容一致的阻断门（JS 语法、内联脚本、全部 `scripts/test_*.js`、内容校验）。这些门在
+`deploy-pages.yml` 里自带，不依赖被停用的 `Validate` 工作流。需要 repo secrets
 `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID`（缺任一，job 会在第一步显式失败）。
 
-1. **合并后必须看那次 run**：`gh run list --branch main`。部署失败 = 线上仍是上一个版本，
-   Actions 的红灯就是唯一的告警，merge 成功不代表上线。
+1. **合并后必须看那次 run**：`gh run list --branch main`（没装 `gh` 就在仓库 Actions 页面看，
+   或 `curl -s 'https://api.github.com/repos/yanbing2026/kindergarten-classroom/actions/runs?branch=main&per_page=3'`）。
+   部署失败 = 线上仍是上一个版本，Actions 的红灯就是唯一的告警，merge 成功不代表上线。
 2. **线上的字节才是证据**，不是绿灯：
    ```bash
    curl -sL https://blockquest-classroom.pages.dev/index.html | sha256sum

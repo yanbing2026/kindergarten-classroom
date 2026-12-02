@@ -27,16 +27,16 @@
 | `worker/src/**`、`worker/wrangler.toml`、`worker/package.json` | 不要（合并仍会触发一次 Pages 部署同一棵树） | **要**（手动，需批准） | 部署后记录 version id / deployment id 与时间 |
 | `worker/schema.sql` | 不要 | **不是部署，是 D1 migration** | 用 `wrangler d1 execute … --remote`；需批准、先备份，并确认旧 Worker 版本也能读新结构（回滚不会回滚数据） |
 | `.github/workflows/deploy-pages.yml` | **改的是发布机制本身**（不是用户内容） | 不要 | 会改变生产怎么发、何时发；按生产变更对待，需 owner 批准，并在合并前用新流程试跑 |
-| `.github/workflows/validate.yml` | 不要 | 不要 | 只是合并门禁；改坏了会卡住所有发布 |
+| `.github/workflows/validate.yml` | 不要 | 不要 | 设计上是合并门禁；**但当前该 workflow 是 `disabled_manually`，所以它既不阻断合并，也不产生任何 check**（见下方提示） |
 | 其他 `.github/**`、`docs/**`、`*.md`、`scripts/**`、`tools/**` | 无用户可见变化（合并会自动发同一棵树） | 不要 | 不需要 bump `APP_VERSION` |
 
 判断方法：改了 `index.html` / `js/` / `data/` / `shared/` / `sw.js` → Pages；
 改了 `worker/src/` 或 `worker/wrangler.toml` → Worker；两边同时改了同一份契约 → 两个都要。
 
-> **PR 上没有 check，不等于合并门禁通过。** workflow 可以被手动禁用，此时
-> `state: disabled_manually`，push/PR 不产生任何 check。合并前先确认
-> `Validate` 是 `active`（`AGENTS.md` 的「测试」节有一条只读的检查命令），
-> 否则必须在本地跑完整套命令并把结果贴进 PR。
+> **没有 check 不等于门禁通过。** `Validate` 目前的 `state` 是 `disabled_manually`
+> （2026-12-02 核实）：配置还在、会随仓库一起演进，但**不会运行**，也不会阻断任何合并。
+> 合并/发布前先确认它是 `active`（`AGENTS.md` 的「测试」节有一条只读检查命令），
+> 否则必须在本地跑完整套命令并把结果贴进 PR —— 只有绿勾才算通过。
 
 ## 3. 两边都改时：顺序由 API 向后兼容性决定
 
@@ -149,24 +149,36 @@ curl -si -X OPTIONS "$BASE/create" \
 BASE=https://blockquest-api.yanbing2004.workers.dev
 VERIFIER="smoke-test-verifier-0000000000000000000"   # 服务端只当作不透明字符串存储
 
+fail() { echo "FAILED: $* — 不要继续；已建的账号必须立刻删掉或报告"; exit 1; }
+
 NAME24="Nice$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 20)"
 NAME2="$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 2)"
-echo "${#NAME24} ${#NAME2}"        # 必须是 24 2
+[ "${#NAME24}" = "24" ] || fail "24 字符样本长度是 ${#NAME24}"
+[ "${#NAME2}" = "2" ] || fail "2 字符样本长度是 ${#NAME2}"
+echo "samples: ${#NAME24} chars / ${#NAME2} chars"
 
 for NAME in "$NAME24" "$NAME2"; do
-  SALT=$(curl -s -X POST "$BASE/salt" -H 'Content-Type: application/json' \
+  SALT=$(curl -sf -X POST "$BASE/salt" -H 'Content-Type: application/json' \
     -d "{\"name\":\"$NAME\"}" | sed -E 's/.*"salt":"([^"]+)".*/\1/')
+  case "$SALT" in
+    ''|*[{}]*|*'"'*) fail "POST /salt 没有返回可用的 salt（$NAME）" ;;
+  esac
 
   CREATE=$(curl -s -X POST "$BASE/create" -H 'Content-Type: application/json' \
     -d "{\"name\":\"$NAME\",\"pinVerifier\":\"$VERIFIER\",\"salt\":\"$SALT\"}")
   case "$CREATE" in
     *'"ok":true'*) echo "create ${#NAME} chars: ok" ;;
-    *) echo "create ${#NAME} chars FAILED — 停止，不要继续建号"; exit 1 ;;
+    *) fail "create ${#NAME} chars 失败（不是 ok:true）" ;;
   esac
 
   TOKEN=$(printf '%s' "$CREATE" | sed -E 's/.*"token":"([^"]+)".*/\1/')
-  echo "me: $(curl -s "$BASE/me" -H "Authorization: Bearer $TOKEN" | grep -o '"name":"[^"]*"' | head -1)"
-  # 24 字符的那个必须回显完整的 24 字符名字
+  [ -n "$TOKEN" ] && [ "$TOKEN" != "$CREATE" ] || fail "create 响应里没有 token"
+
+  ME=$(curl -s "$BASE/me" -H "Authorization: Bearer $TOKEN")
+  case "$ME" in
+    *"\"name\":\"$NAME\""*) echo "me echoes the full ${#NAME}-char name" ;;
+    *) fail "GET /me 没有回显完整名字 $(printf '%s' "$ME" | grep -o '"name":"[^"]*"' | head -1)" ;;
+  esac
 
   # 删除：DELETE /player 需要同一个 pinVerifier
   DEL=$(curl -s -X DELETE "$BASE/player" \
@@ -174,15 +186,22 @@ for NAME in "$NAME24" "$NAME2"; do
     -d "{\"pinVerifier\":\"$VERIFIER\"}")
   case "$DEL" in
     *'"ok":true'*) echo "deleted" ;;
-    *) echo "DELETE FAILED — 立即手动清理这个账号，不要继续建号"; exit 1 ;;
+    *) fail "DELETE /player 失败（$NAME）" ;;
   esac
 
   # 清理证明：同名连续两次 /salt 必须不同（说明已无该玩家行）
   A=$(curl -s -X POST "$BASE/salt" -H 'Content-Type: application/json' -d "{\"name\":\"$NAME\"}")
   B=$(curl -s -X POST "$BASE/salt" -H 'Content-Type: application/json' -d "{\"name\":\"$NAME\"}")
-  [ "$A" != "$B" ] && echo "cleanup OK" || echo "STILL EXISTS — 停止，不要再建号"
+  [ "$A" != "$B" ] || fail "两次 /salt 相同 —— $NAME 的玩家行可能还在"
+  echo "cleanup OK"
 done
+echo "all checks passed"
 ```
+
+每一处失败都用 `exit 1` 终止（包括 salt 缺失、create 不是 `ok:true`、token 缺失、
+`/me` 没回显完整名字、delete 失败、清理证明失败），所以最后一行 `all checks passed`
+才是真的通过；只看中间某行"看着正常"不算。`/me` 必须回显**完整**名字 —— 21 字符的截断名
+说明线上还是旧的 1–20 实现。
 
 规则：只用合成名字，不猜真实用户；token 不要贴进 issue/PR/日志；任何一步失败就停下报告，
 不要继续建号。更完整的一次性检查（建号 → 登录 → 改 PIN → 删号）见仓库根目录的

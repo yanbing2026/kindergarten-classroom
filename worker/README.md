@@ -145,7 +145,10 @@ node scripts/test_account_name_contract.js
 
 Node 22 is required: two of these tests use the global `crypto` object, which Node 18 does not
 provide, so they fail with `ReferenceError: crypto is not defined` on the host default Node 18.
-CI (`.github/workflows/validate.yml`) runs Node 22.
+
+The workflow config (`.github/workflows/validate.yml`) pins `node-version: 22`, but that workflow
+is currently **disabled** in GitHub settings (`state: disabled_manually`), so it will not run these
+for you and there is no automatic merge gate. Run them locally and paste the output into the PR.
 
 ---
 
