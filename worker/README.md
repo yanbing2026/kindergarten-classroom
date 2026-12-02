@@ -152,6 +152,120 @@ for you and there is no automatic merge gate. Run them locally and paste the out
 
 ---
 
+## 3.6 Staging configuration (optional, owner-only)
+
+A separate, fully isolated staging Worker can be deployed using `worker/wrangler.staging.toml`:
+
+```bash
+# Build check only (uploads nothing)
+npx wrangler@4 deploy --dry-run --outdir /tmp/wrangler-staging-dryrun -c worker/wrangler.staging.toml
+
+# Deploy staging (requires owner approval and a configured staging D1 + secret)
+npx wrangler@4 deploy -c worker/wrangler.staging.toml
+```
+
+- Staging uses its own Worker name (`blockquest-api-staging`), D1 database (`blockquest-classroom-staging`)
+  and `TOKEN_SECRET`. It does **not** reuse the production database_id or secret.
+- The staging endpoint is `https://blockquest-api-staging.<account-subdomain>.workers.dev`.
+- `worker/wrangler.staging.toml` is published by the Pages site as a tracked file. It contains no
+  secrets, account IDs, or host paths. Keep `compatibility_date` and `main` in sync with
+  `worker/wrangler.toml`.
+
+### 3.6.1 Secret fail-closed (hard prerequisite before A3)
+
+`worker/src/index.js` has two fallbacks to `'default-secret-change-me'` (line 52, default param;
+line 540, `env.TOKEN_SECRET || env.JWT_SECRET || env.AUTH_SECRET || 'default-secret-change-me'`).
+If staging omits `TOKEN_SECRET`, the Worker still runs and signs/verifies tokens with the default,
+so `wrangler secret list` plus a green `create → login → me` smoke test **cannot** prove the secret
+is real. Secret fail-closed must be fixed and independently accepted before staging is trusted.
+
+### 3.6.2 A2 / A3 timing (Cloudflare CLI lifecycle)
+
+- **A2 (no deploy)**: create staging D1, apply `worker/schema.sql`, owner generates a ≥32-char
+  staging `TOKEN_SECRET` locally (not in repo, not in chat). Do **not** run `wrangler secret put`
+  yet — the Worker does not exist, so `secret put` would fail.
+- **A3 (owner-approved deploy)**: inject the secret at first deploy, then verify:
+  ```bash
+  # preflight (build check only)
+  npx wrangler@4 deploy --dry-run --outdir /tmp/wrangler-staging-dryrun -c worker/wrangler.staging.toml
+
+  # first deploy with secret (temporary file in /tmp, never in the repo tree)
+  STAGING_SECRET_FILE=/tmp/staging-secret.env
+  trap 'rm -f /tmp/staging-secret.env' EXIT
+  printf 'TOKEN_SECRET=<staging-secret-value>\n' > "$STAGING_SECRET_FILE"
+  chmod 600 "$STAGING_SECRET_FILE"
+  npx wrangler@4 deploy -c worker/wrangler.staging.toml --secrets-file "$STAGING_SECRET_FILE"
+  rm -f "$STAGING_SECRET_FILE"
+  trap - EXIT
+
+  # verify secret exists (names/types only, never values)
+  npx wrangler@4 secret list -c worker/wrangler.staging.toml
+  ```
+  (`--secrets-file` accepts JSON or `.env` format; `versions upload` + `versions secret put` +
+  `versions deploy <version-id> -y` is the finer-grained alternative. `versions deploy` requires a
+  version id and `-y` for non-interactive use.)
+
+### 3.6.3 CORS actual allowlist (do not assume `ALLOWED_ORIGINS` is sufficient)
+
+`computeCorsHeaders` in `worker/src/index.js:11-50` hard-codes part of the allowlist in addition to
+the `ALLOWED_ORIGINS` env var:
+
+- `https://blockquest-classroom.pages.dev`
+- `*.blockquest-classroom.pages.dev` (line 41, `endsWith`)
+- `Origin: null` (lines 25-28, `file://` local tests)
+- `http://localhost*` prefix (line 40)
+
+So the staging Worker **still allows the production origin and its subdomains** even though
+`ALLOWED_ORIGINS` is localhost-only. Strict `localhost-only` requires a separate CORS fix task;
+TEST-010-A keeps the first phase to localhost clients only and does not create a staging Pages project.
+
+### 3.6.4 Cleanup identity checks
+
+Before deleting staging resources, verify the Worker name, D1 database name, and full `database_id`
+match `worker/wrangler.staging.toml`:
+
+```bash
+# delete Worker (positional name, not --name; Wrangler 4.162.0 confirmed)
+npx wrangler@4 delete blockquest-api-staging
+
+# delete D1 (verify database_id first)
+npx wrangler@4 d1 delete blockquest-classroom-staging
+```
+
+`wrangler delete` removes the Worker and its associated secrets, so no separate `secret delete` is
+needed. Cleanup must not run automatically and must not delete by name alone.
+
+### 3.6.5 Refresh-safe client injection (Playwright)
+
+`KCCloud.setBaseUrl()` is in-memory only (`js/cloud-api.js:78-89`); an empty value falls back to
+the production `DEFAULT_BASE_URL`. `index.html:100` loads `cloud-api.js` synchronously and
+`index.html:277` calls `initCloud()` during first parse, so a plain `page.addInitScript` that calls
+`window.KCCloud.setBaseUrl(...)` runs before `window.KCCloud` exists and does nothing.
+
+Use an interceptor plus a fail-closed route:
+
+```js
+page.addInitScript(() => {
+  let _kc;
+  Object.defineProperty(window, 'KCCloud', {
+    configurable: true,
+    get() { return _kc; },
+    set(val) {
+      _kc = val;
+      if (val && typeof val.setBaseUrl === 'function') {
+        val.setBaseUrl('https://blockquest-api-staging.<subdomain>.workers.dev');
+      }
+    }
+  });
+});
+// fail-closed: abort any accidental request to production
+page.route('https://blockquest-api.yanbing2004.workers.dev/**', route => route.abort());
+```
+
+`setBaseUrl` in the browser console is **single-interaction only** (resets on refresh). §8.7 of the
+TEST-010-A design requires an assertion that after refresh all API requests still target staging
+and the production endpoint receives zero requests.
+
 ## 4. Curl Smoke Test Commands
 
 Replace `$BASE_URL` with your local (`http://localhost:8787`) or production Worker endpoint (`https://blockquest-api.yanbing2004.workers.dev`).

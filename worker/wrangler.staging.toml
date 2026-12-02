@@ -1,0 +1,16 @@
+# Staging-only configuration for BlockQuest Classroom Worker.
+# DO NOT use for production. Production uses worker/wrangler.toml.
+# Keep compatibility_date and main in sync with wrangler.toml.
+# Usage: see worker/README.md section 3.6.
+name = "blockquest-api-staging"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+ALLOWED_ORIGINS = "http://localhost:3000,http://localhost:8080,http://localhost:8787"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "blockquest-classroom-staging"
+database_id = "<STAGING_D1_DATABASE_ID>"
