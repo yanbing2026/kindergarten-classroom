@@ -37,12 +37,19 @@ npx wrangler d1 execute blockquest-classroom --remote --file=./schema.sql
 
 ## 2. Secrets Configuration
 
-Set the token signing secret in Cloudflare:
+`TOKEN_SECRET` is **required** for a normal deployment. It is the signing key for all auth tokens;
+the Worker does not fall back to a default value (see §3.6.1).
+
+Set it in Cloudflare:
 
 ```bash
 npx wrangler secret put TOKEN_SECRET
 # Enter a strong 32+ character random secret when prompted
 ```
+
+`JWT_SECRET` and `AUTH_SECRET` are accepted as legacy aliases for compatibility, but production and
+staging should use `TOKEN_SECRET`. Never commit a token or create a `.env` in this repository (it
+has no `.gitignore`, so the file would be tracked and published).
 
 ---
 
@@ -73,6 +80,9 @@ npx wrangler@4 deploy --dry-run --outdir /tmp/wrangler-dryrun   # bundles, uploa
 npx wrangler@4 whoami            # account + token permissions
 npx wrangler@4 deployments status # current version, to keep as the rollback target
 npx wrangler@4 secret list       # names/types only — never prints values
+# Fail-closed check: confirm TOKEN_SECRET (or an alias) is present. A missing secret makes the
+# Worker return 500 server_error on every request (no default fallback). `secret list` proves the
+# name exists but not that the runtime value is usable; verify with the smoke checks in §3.3.
 ```
 
 Bindings, by name and type only (values live in Cloudflare, not in this repo):
@@ -171,13 +181,21 @@ npx wrangler@4 deploy -c worker/wrangler.staging.toml
   secrets, account IDs, or host paths. Keep `compatibility_date` and `main` in sync with
   `worker/wrangler.toml`.
 
-### 3.6.1 Secret fail-closed (hard prerequisite before A3)
+### 3.6.1 Secret fail-closed (fixed; prerequisite for trusted staging)
 
-`worker/src/index.js` has two fallbacks to `'default-secret-change-me'` (line 52, default param;
-line 540, `env.TOKEN_SECRET || env.JWT_SECRET || env.AUTH_SECRET || 'default-secret-change-me'`).
-If staging omits `TOKEN_SECRET`, the Worker still runs and signs/verifies tokens with the default,
-so `wrangler secret list` plus a green `create → login → me` smoke test **cannot** prove the secret
-is real. Secret fail-closed must be fixed and independently accepted before staging is trusted.
+As of this change, `worker/src/index.js` no longer falls back to `'default-secret-change-me'`:
+
+- `createApp({ store, now, secret, allowedOrigins })` requires `secret` to be a non-empty string;
+  missing/empty/whitespace secrets throw `TypeError` at construction.
+- The Worker `fetch()` entry returns `500 server_error` when `TOKEN_SECRET`/`JWT_SECRET`/`AUTH_SECRET`
+  are all missing or blank, **before** creating the store or handling any route. No D1 access occurs.
+- `JWT_SECRET` and `AUTH_SECRET` remain accepted as legacy aliases for compatibility; `TOKEN_SECRET`
+  is the canonical name.
+
+`wrangler secret list` proves the Secret name exists but **not** that the runtime value is usable.
+Verify fail-closed with a real request to a Worker deployed without a secret (expect 500 `server_error`
+on `/salt`, `/create`, `/login`, `/me`) and normal operation with a secret present. The test suite
+(`scripts/test_cloud_backend.js`) covers both paths.
 
 ### 3.6.2 A2 / A3 timing (Cloudflare CLI lifecycle)
 

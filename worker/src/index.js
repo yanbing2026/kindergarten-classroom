@@ -49,9 +49,12 @@ function computeCorsHeaders(request, allowedOriginsConfig) {
   return headers;
 }
 
-export function createApp({ store, now = () => Date.now(), secret = 'default-secret-change-me', allowedOrigins }) {
+export function createApp({ store, now = () => Date.now(), secret, allowedOrigins }) {
   if (!store) {
     throw new TypeError('Store instance is required');
+  }
+  if (typeof secret !== 'string' || !secret.trim()) {
+    throw new TypeError('Secret is required');
   }
 
   const getNow = typeof now === 'function' ? now : () => (typeof now === 'number' ? now : Date.now());
@@ -536,9 +539,21 @@ export function createApp({ store, now = () => Date.now(), secret = 'default-sec
 
 export default {
   async fetch(request, env) {
-    const store = createStore(env.DB);
-    const secret = env.TOKEN_SECRET || env.JWT_SECRET || env.AUTH_SECRET || 'default-secret-change-me';
     const allowedOrigins = env.ALLOWED_ORIGINS || '*';
+    const cors = computeCorsHeaders(request, allowedOrigins);
+
+    const secret = env.TOKEN_SECRET || env.JWT_SECRET || env.AUTH_SECRET;
+    if (typeof secret !== 'string' || !secret.trim()) {
+      return new Response(JSON.stringify({ ok: false, error: 'server_error' }), {
+        status: 500,
+        headers: {
+          'Content-Type': 'application/json',
+          ...cors
+        }
+      });
+    }
+
+    const store = createStore(env.DB);
     const app = createApp({
       store,
       now: () => Date.now(),
