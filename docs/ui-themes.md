@@ -62,18 +62,18 @@
 
 ```bash
 # 语法 + 结构 + 全部单测
-python3 - <<'EOF' > /tmp/inline.js
+INLINE=$(mktemp --suffix=.js) && python3 - <<'EOF' > "$INLINE"
 import re; h = open('index.html').read()
 print("\n".join(re.findall(r'<script(?![^>]*src)[^>]*>(.*?)</script>', h, re.S)))
 EOF
-node --check /tmp/inline.js && node scripts/test_html_structure.js
+node --check "$INLINE" && rm -f "$INLINE" && node scripts/test_html_structure.js
 for t in scripts/test_*.js; do node "$t" >/dev/null 2>&1 || echo "FAIL $t"; done
 
 # 真机尺寸截图（无头 chrome，两套主题 + 平板）
-~/.hermes/scripts/kc_shot.sh /tmp/a.png 390,844 cream
-~/.hermes/scripts/kc_shot.sh /tmp/b.png 390,844 sky
-~/.hermes/scripts/kc_shot.sh /tmp/c.png 1024,768 cream
+# 使用 owner 本地的无头 Chrome 截图 helper（不随仓库发布）在以下视口截图：
+#   390x844 cream, 390x844 sky, 1024x768 cream
+# helper 会把页面复制到临时目录并注入设置主题/跳转屏幕的脚本，不会修改仓库文件。
 ```
 
-截图脚本会把页面复制到 `/tmp`、追加一段设置主题/跳转屏幕的脚本再截，所以它**不会**改仓库里的文件。
+截图脚本会把页面复制到临时目录、追加一段设置主题/跳转屏幕的脚本再截，所以它**不会**改仓库里的文件。
 `node --check` 与源码文本测试都看不见内联模板字符串的结构问题，改首页必须看截图。

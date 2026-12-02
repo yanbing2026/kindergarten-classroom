@@ -73,9 +73,8 @@ curl -s https://api.github.com/repos/yanbing2026/kindergarten-classroom/actions/
    部署后约 45 秒内边缘可能仍返回旧字节，等一会儿再验。
 3. 只更新了 HTML 层而漏掉 `sw.js` / 年级页 = 部分部署。2026-11-01 就发生过一次：
    `data/`、`js/`、CSS 是新的，`index.html`、`sw.js`、4 个年级页仍是旧版，Grade 2 在线上仍显示 `BUILDING`。
-4. **手动兜底**：workflow 坏了或需要从别的 ref 重推时，跑 `~/.hermes/scripts/kc_deploy_pages.sh [ref]`
-   （upload-token → 资产上传 → 建 deployment → 轮询 → 逐路径 verify）。陷阱与两种 token 的判据见
-   `docs/pages-recovery.md`。
+4. **手动兜底**：workflow 坏了或需要从别的 ref 重推时，由 owner 通过仓库外的受控运维渠道执行；
+   本仓库不记录该渠道的命令或凭据。步骤、陷阱与验证要求见 `docs/pages-recovery.md` 的"手动兜底（owner-only）"节。
 5. GitHub Pages 站点配置与旧分支的故事只作历史教训保留在 `docs/pages-recovery.md`，
    **不要**再把 `gh api .../pages` 当成当前发布机制。
 
