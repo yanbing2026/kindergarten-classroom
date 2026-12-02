@@ -13,4 +13,4 @@ ALLOWED_ORIGINS = "http://localhost:3000,http://localhost:8080,http://localhost:
 [[d1_databases]]
 binding = "DB"
 database_name = "blockquest-classroom-staging"
-database_id = "<STAGING_D1_DATABASE_ID>"
+database_id = "f502ad7e-3943-4f3b-b52e-f474e3cf141d"
