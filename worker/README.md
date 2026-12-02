@@ -48,26 +48,118 @@ npx wrangler secret put TOKEN_SECRET
 
 ## 3. Deployment
 
-Run tests locally first:
+> This Worker is a **separate deployment target** from the Cloudflare Pages site.
+> A merged Pages deploy does **not** deploy this Worker, and a successful Pages run
+> says nothing about the API version that is live. Full procedure, matrix and
+> rollback steps: [`docs/release-runbook.md`](../docs/release-runbook.md).
 
-```bash
-node scripts/test_cloud_backend.js
-```
+Published at `https://blockquest-api.yanbing2004.workers.dev` — the Worker has **no custom route
+and no custom domain** (`wrangler.toml` defines only `name`, `main`, `compatibility_date`, `[vars]`
+and the D1 binding), so the `workers.dev` URL is the production endpoint used by
+`js/cloud-api.js`.
 
-Deploy the Worker:
+### 3.1 Preflight
 
 ```bash
 cd worker
-npx wrangler deploy
+
+node -v                          # Node 22 required (wrangler 4.159.0 engines: >=22.12.0)
+npx wrangler@4 --version         # record the version used for this release
+
+git status --porcelain           # must be empty
+git rev-parse HEAD               # the commit being released
+
+npx wrangler@4 deploy --dry-run --outdir /tmp/wrangler-dryrun   # bundles, uploads nothing
+npx wrangler@4 whoami            # account + token permissions
+npx wrangler@4 deployments status # current version, to keep as the rollback target
+npx wrangler@4 secret list       # names/types only — never prints values
 ```
 
-The deployed Worker is available at: `https://blockquest-api.yanbing2004.workers.dev` (or your configured Worker route).
+Bindings, by name and type only (values live in Cloudflare, not in this repo):
+
+| Binding | Type | Source |
+| --- | --- | --- |
+| `DB` | D1 database (`blockquest-classroom`) | `wrangler.toml` |
+| `ALLOWED_ORIGINS` | plain-text environment variable | `wrangler.toml` `[vars]` |
+| `TOKEN_SECRET` | secret | `wrangler secret put TOKEN_SECRET` (§2) |
+
+`--dry-run` prints `env.DB` and `env.ALLOWED_ORIGINS` only. Secrets never appear there because
+they are not part of the uploaded bundle, which is exactly why `secret list` is a separate step.
+
+### 3.2 Deploy
+
+Needs explicit owner approval for the exact Worker and commit. Authenticate with one of the
+two Cloudflare-supported methods — never commit a token, and never create a `.env` in this
+repository (it has no `.gitignore`, so the file would be tracked and published):
+
+```bash
+npx wrangler@4 login                     # interactive
+# or
+export CLOUDFLARE_API_TOKEN="<API_TOKEN>"  # needs Workers Scripts:Edit
+export CLOUDFLARE_ACCOUNT_ID="<ACCOUNT_ID>"
+```
+
+```bash
+# still in the worker/ directory from §3.1
+npx wrangler@4 deploy
+```
+
+Record the `Current Version ID` and deployment time in the runbook's deployment log.
+
+### 3.3 Post-deploy verification
+
+```bash
+npx wrangler@4 deployments status   # deployment id, version id, 100% traffic
+
+BASE=https://blockquest-api.yanbing2004.workers.dev
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "$BASE/salt" \
+  -H 'Content-Type: application/json' -d '{"name":"smoke"}'   # 200
+curl -s -o /dev/null -w '%{http_code}\n' "$BASE/me"           # 401 without a token
+```
+
+Then run the positive contract check (create a 24-character account, then delete it, then prove
+the row is gone) exactly as written in `docs/release-runbook.md` §6.3. A `400 bad_request` on an
+invalid name alone does **not** prove the new rules are live: the same 400 is returned for a valid
+name with a bad payload. The discriminating check is a **successful 24-character create**.
+
+### 3.4 Rollback
+
+```bash
+npx wrangler@4 versions list --json    # confirm the target version still exists
+npx wrangler@4 rollback <version-id> -m "reason"
+```
+
+A rollback creates a **new deployment** at 100% traffic; it does not revert D1 data or any other
+bound resource. Only the 100 most recent versions are rollback targets, and versions older than
+30 days may be pruned unless they are among the 100 most recent or currently deployed. Owner
+approval required. Verify with the same smoke checks afterwards.
+
+### 3.5 Local tests before deploying
+
+From the **repository root** (the tests live in the top-level `scripts/`, not under `worker/`):
+
+```bash
+node scripts/test_cloud_backend.js
+node scripts/test_account_name_contract.js
+```
+
+Node 22 is required: two of these tests use the global `crypto` object, which Node 18 does not
+provide, so they fail with `ReferenceError: crypto is not defined` on the host default Node 18.
+
+The workflow config (`.github/workflows/validate.yml`) pins `node-version: 22`, but that workflow
+is currently **disabled** in GitHub settings (`state: disabled_manually`), so it will not run these
+for you and there is no automatic merge gate. Run them locally and paste the output into the PR.
 
 ---
 
 ## 4. Curl Smoke Test Commands
 
 Replace `$BASE_URL` with your local (`http://localhost:8787`) or production Worker endpoint (`https://blockquest-api.yanbing2004.workers.dev`).
+
+> Against production: use synthetic names only, and delete the account afterwards
+> (`DELETE /player` with the same `pinVerifier`) as scripted in
+> [`docs/release-runbook.md`](../docs/release-runbook.md) §6.3. Leftover smoke
+> accounts are real rows in D1.
 
 ```bash
 export BASE_URL="https://blockquest-api.yanbing2004.workers.dev"
