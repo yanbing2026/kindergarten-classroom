@@ -151,6 +151,24 @@ VERIFIER="smoke-test-verifier-0000000000000000000"   # 服务端只当作不透�
 
 fail() { echo "FAILED: $* — 不要继续；已建的账号必须立刻删掉或报告"; exit 1; }
 
+# 取 salt：成功时设置全局 SALT，任何失败都 exit 1。
+# 不要在 $(...) 里调用它 —— 那样 exit 只会退出子 shell，脚本会带着空值继续跑。
+# 服务端 salt 是 16 字节 base64：24 字符，形如 "astqGvrEjFon9fDYVTWbdg=="。
+get_salt() {
+  local name="$1" body code salt
+  body=$(mktemp) || fail "mktemp 失败"
+  code=$(curl -s -o "$body" -w '%{http_code}' -X POST "$BASE/salt" \
+    -H 'Content-Type: application/json' -d "{\"name\":\"$name\"}")
+  [ "$code" = "200" ] || { rm -f "$body"; fail "POST /salt 对 $name 返回 HTTP $code"; }
+  salt=$(sed -E 's/.*"salt":"([^"]+)".*/\1/' "$body")
+  rm -f "$body"
+  case "$salt" in
+    ''|*[!A-Za-z0-9+/=]*) fail "POST /salt 对 $name 没有返回可用的 salt" ;;
+  esac
+  [ "${#salt}" -ge 16 ] || fail "POST /salt 对 $name 返回的 salt 太短（${#salt} 字符）"
+  SALT="$salt"
+}
+
 NAME24="Nice$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 20)"
 NAME2="$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 2)"
 [ "${#NAME24}" = "24" ] || fail "24 字符样本长度是 ${#NAME24}"
@@ -158,11 +176,7 @@ NAME2="$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 2)"
 echo "samples: ${#NAME24} chars / ${#NAME2} chars"
 
 for NAME in "$NAME24" "$NAME2"; do
-  SALT=$(curl -sf -X POST "$BASE/salt" -H 'Content-Type: application/json' \
-    -d "{\"name\":\"$NAME\"}" | sed -E 's/.*"salt":"([^"]+)".*/\1/')
-  case "$SALT" in
-    ''|*[{}]*|*'"'*) fail "POST /salt 没有返回可用的 salt（$NAME）" ;;
-  esac
+  get_salt "$NAME"
 
   CREATE=$(curl -s -X POST "$BASE/create" -H 'Content-Type: application/json' \
     -d "{\"name\":\"$NAME\",\"pinVerifier\":\"$VERIFIER\",\"salt\":\"$SALT\"}")
@@ -189,19 +203,25 @@ for NAME in "$NAME24" "$NAME2"; do
     *) fail "DELETE /player 失败（$NAME）" ;;
   esac
 
-  # 清理证明：同名连续两次 /salt 必须不同（说明已无该玩家行）
-  A=$(curl -s -X POST "$BASE/salt" -H 'Content-Type: application/json' -d "{\"name\":\"$NAME\"}")
-  B=$(curl -s -X POST "$BASE/salt" -H 'Content-Type: application/json' -d "{\"name\":\"$NAME\"}")
-  [ "$A" != "$B" ] || fail "两次 /salt 相同 —— $NAME 的玩家行可能还在"
+  # 清理证明：同名两次 /salt 都必须 HTTP 200 且各自返回合法 salt，
+  # 再比较这两个 salt —— 不能直接比原始响应，否则两次失败但响应体不同也会"通过"。
+  get_salt "$NAME"; A="$SALT"
+  get_salt "$NAME"; B="$SALT"
+  [ "$A" != "$B" ] || fail "两次 /salt 返回同一个 salt —— $NAME 的玩家行可能还在"
   echo "cleanup OK"
 done
 echo "all checks passed"
 ```
 
-每一处失败都用 `exit 1` 终止（包括 salt 缺失、create 不是 `ok:true`、token 缺失、
+每一处失败都用 `exit 1` 终止（包括 salt 缺失或 HTTP 非 200、create 不是 `ok:true`、token 缺失、
 `/me` 没回显完整名字、delete 失败、清理证明失败），所以最后一行 `all checks passed`
 才是真的通过；只看中间某行"看着正常"不算。`/me` 必须回显**完整**名字 —— 21 字符的截断名
 说明线上还是旧的 1–20 实现。
+
+清理证明特意**比较两次独立请求的 salt 值**，而不是比较两次原始响应：两次都失败、但错误响应里
+带着不同 request id / 时间戳时，比原始响应会假通过。`get_salt()` 因此把"HTTP 200"、"字段能解析"、
+"值像 base64 salt" 三件事分开校验，任一不满足都 `exit 1`；并且它是普通函数（**不要**放进
+`$(...)`），否则 `exit` 只退出子 shell，主脚本会带着空 `$SALT` 继续跑。
 
 规则：只用合成名字，不猜真实用户；token 不要贴进 issue/PR/日志；任何一步失败就停下报告，
 不要继续建号。更完整的一次性检查（建号 → 登录 → 改 PIN → 删号）见仓库根目录的
