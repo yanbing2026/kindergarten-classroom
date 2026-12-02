@@ -33,6 +33,11 @@
 判断方法：改了 `index.html` / `js/` / `data/` / `shared/` / `sw.js` → Pages；
 改了 `worker/src/` 或 `worker/wrangler.toml` → Worker；两边同时改了同一份契约 → 两个都要。
 
+> **PR 上没有 check，不等于合并门禁通过。** workflow 可以被手动禁用，此时
+> `state: disabled_manually`，push/PR 不产生任何 check。合并前先确认
+> `Validate` 是 `active`（`AGENTS.md` 的「测试」节有一条只读的检查命令），
+> 否则必须在本地跑完整套命令并把结果贴进 PR。
+
 ## 3. 两边都改时：顺序由 API 向后兼容性决定
 
 不要记成"永远 Worker 先"或"永远客户端先"，按契约变化选：

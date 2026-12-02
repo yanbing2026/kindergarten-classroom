@@ -22,6 +22,17 @@ for t in scripts/test_*.js; do node "$t" || exit 1; done
 ```
 CI：`.github/workflows/validate.yml`（push + PR 自动跑；**所有** `scripts/test_*.js` 与内容校验都阻断）。
 
+**先确认 Actions 没被停用。** workflow 可以被手动禁用，此时 `state` 是 `disabled_manually`
+（2026-12-02 实测 `Validate` 就处于该状态），push 和 PR 都**不会**产生任何 check，
+`main` 也不再被 CI 拦住 —— 只有绿灯才算合并门禁，没有 check 不等于通过：
+
+```bash
+curl -s https://api.github.com/repos/yanbing2026/kindergarten-classroom/actions/workflows \
+  | grep -E '"name"|"state"'
+```
+
+停用期间合并前必须本地跑完上面整套命令，并把结果写进 PR。
+
 **用 Node 22 跑测试。** 工作流里是 `node-version: 22`；`test_cloud_backend.js` 与
 `test_account_name_contract.js` 用到全局 `crypto`，在 Node 18 上会报
 `ReferenceError: crypto is not defined`（看起来像代码坏了，其实只是 Node 版本低）。
