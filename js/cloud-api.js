@@ -163,11 +163,12 @@
     });
   }
 
-  async function create(name, pinVerifier, saltVal, progress) {
+  async function create(name, pinVerifier, saltVal, progress, turnstileToken) {
     var body = {
       name: name,
       pinVerifier: pinVerifier,
-      salt: saltVal
+      salt: saltVal,
+      turnstileToken: turnstileToken
     };
     if (progress !== undefined) {
       body.progress = progress;
@@ -182,12 +183,13 @@
     return res;
   }
 
-  async function login(name, pinVerifier) {
+  async function login(name, pinVerifier, turnstileToken) {
     var res = await request('/login', {
       method: 'POST',
       body: {
         name: name,
-        pinVerifier: pinVerifier
+        pinVerifier: pinVerifier,
+        turnstileToken: turnstileToken
       }
     });
     if (res && res.ok && res.token) {
