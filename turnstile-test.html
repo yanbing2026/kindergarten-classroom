@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>BlockQuest Turnstile Test</title>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+  <style>
+    :root{color-scheme:light dark;font-family:system-ui,sans-serif}
+    body{max-width:640px;margin:48px auto;padding:0 20px;line-height:1.55}
+    main{border:1px solid #8886;border-radius:14px;padding:24px}
+    button{margin-top:18px;padding:10px 16px;border:0;border-radius:8px;cursor:pointer}
+    #status{margin-top:16px;overflow-wrap:anywhere}
+    .muted{opacity:.75;font-size:.92rem}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Turnstile integration test</h1>
+    <p class="muted">Isolated test page. This does not create accounts, access student data, or call the production account API.</p>
+    <form id="test-form">
+      <div class="cf-turnstile"
+           data-sitekey="0x4AAAAAAGeReN1h9-tD0zyR"
+           data-action="blockquest_test"
+           data-callback="onTurnstileSuccess"
+           data-expired-callback="onTurnstileExpired"
+           data-error-callback="onTurnstileError"></div>
+      <button id="verify" type="submit" disabled>Verify challenge</button>
+    </form>
+    <p id="status" role="status" aria-live="polite">Complete the challenge to enable verification.</p>
+  </main>
+  <script>
+    (function () {
+      'use strict';
+      var token = '';
+      var button = document.getElementById('verify');
+      var status = document.getElementById('status');
+      window.onTurnstileSuccess = function (value) {
+        token = value || '';
+        button.disabled = !token;
+        status.textContent = token ? 'Challenge completed. Ready to verify with the test Worker.' : 'No token received.';
+      };
+      window.onTurnstileExpired = function () {
+        token = ''; button.disabled = true; status.textContent = 'Challenge expired. Please complete it again.';
+      };
+      window.onTurnstileError = function () {
+        token = ''; button.disabled = true; status.textContent = 'Turnstile could not load or complete. Check the browser connection and try again.';
+      };
+      document.getElementById('test-form').addEventListener('submit', async function (event) {
+        event.preventDefault();
+        if (!token) return;
+        button.disabled = true;
+        status.textContent = 'Checking token with the isolated test Worker…';
+        try {
+          var response = await fetch('https://blockquest-turnstile-test.yanbing2004.workers.dev/verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: token })
+          });
+          var result = await response.json();
+          if (response.ok && result.ok) {
+            status.textContent = 'SUCCESS: Siteverify accepted the token for hostname ' + (result.hostname || 'unknown') + '.';
+          } else {
+            status.textContent = 'Verification not completed (' + response.status + '): ' + (result.error || (result.error_codes || []).join(', ') || 'unknown error') + '.';
+          }
+        } catch (_) {
+          status.textContent = 'Could not reach the test Worker. Check that its workers.dev endpoint is enabled.';
+        } finally {
+          token = '';
+          if (window.turnstile && typeof window.turnstile.reset === 'function') window.turnstile.reset();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
