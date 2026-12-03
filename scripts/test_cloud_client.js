@@ -192,7 +192,7 @@ function createHarness(seedStorage = {}) {
         };
       });
 
-      const res = await KCCloud.login('Charlie', 'verifier_charlie');
+      const res = await KCCloud.login('Charlie', 'verifier_charlie', 'challenge-login-token');
       assert.strictEqual(res.ok, true);
       assert.strictEqual(res.token, 'jwt-login-charlie');
       assert.strictEqual(KCCloud.hasToken(), true);
@@ -220,7 +220,7 @@ function createHarness(seedStorage = {}) {
         })
       }));
 
-      const createRes = await KCCloud.create('Dave', 'verifier_dave', 'salt_dave', { k: 1 });
+      const createRes = await KCCloud.create('Dave', 'verifier_dave', 'salt_dave', { k: 1 }, 'challenge-register-token');
       assert.strictEqual(createRes.ok, true);
       assert.strictEqual(KCCloud.getToken(), 'token-created-dave');
       assert.strictEqual(localStorage.getItem('kc_cloud_token_v1'), 'token-created-dave');
@@ -419,7 +419,7 @@ function createHarness(seedStorage = {}) {
         json: async () => ({ ok: false, error: 'name_taken' })
       }));
 
-      const res = await KCCloud.create('taken_name', 'v', 's');
+      const res = await KCCloud.create('taken_name', 'v', 's', undefined, 'challenge-register-token');
       assert.strictEqual(res.ok, false);
       assert.strictEqual(res.error, 'name_taken');
 
