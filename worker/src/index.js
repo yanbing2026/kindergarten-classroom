@@ -81,8 +81,7 @@ export function createApp({ store, now = () => Date.now(), secret, allowedOrigin
     }
 
     async function requireTurnstile(token, action) {
-      if (typeof token !== 'string' || !token.trim() || token.length > 2048 ||
-          typeof verifyTurnstile !== 'function') {
+      if (typeof verifyTurnstile !== 'function') {
         return jsonResponse({ ok: false, error: 'challenge_failed' }, 403);
       }
       try {
