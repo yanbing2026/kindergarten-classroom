@@ -26,6 +26,50 @@ function pass(name) {
   const ALLOWED_ORIGINS = 'https://blockquest-classroom.pages.dev,http://localhost:3000,http://localhost:8080';
 
   // -------------------------------------------------------------
+  // Test 0: Turnstile is mandatory at the account mutation boundary
+  // -------------------------------------------------------------
+  {
+    const store = createMemoryStore();
+    const checkedActions = [];
+    const app = createApp({
+      store,
+      secret: SECRET,
+      allowedOrigins: ALLOWED_ORIGINS,
+      verifyTurnstile: async (token, action) => {
+        checkedActions.push(action);
+        return { success: token === 'valid-challenge' };
+      }
+    });
+
+    const createRequest = (token) => app(new Request('https://api.example/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'TurnstileKid', pinVerifier: 'v', salt: 's', turnstileToken: token })
+    }));
+    const rejectedCreate = await createRequest('invalid-challenge');
+    assert.strictEqual(rejectedCreate.status, 403);
+    assert.strictEqual((await rejectedCreate.json()).error, 'challenge_failed');
+
+    const acceptedCreate = await createRequest('valid-challenge');
+    assert.strictEqual(acceptedCreate.status, 200);
+
+    const rejectedLogin = await app(new Request('https://api.example/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'TurnstileKid', pinVerifier: 'v', turnstileToken: 'invalid-challenge' })
+    }));
+    assert.strictEqual(rejectedLogin.status, 403);
+    const acceptedLogin = await app(new Request('https://api.example/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'TurnstileKid', pinVerifier: 'v', turnstileToken: 'valid-challenge' })
+    }));
+    assert.strictEqual(acceptedLogin.status, 200);
+    assert.deepStrictEqual(checkedActions, ['register', 'register', 'login', 'login']);
+    pass('login and registration reject invalid Turnstile challenges and require the correct action');
+  }
+
+  // -------------------------------------------------------------
   // Test 1: auth.js low-level functions
   // -------------------------------------------------------------
   {
@@ -70,6 +114,7 @@ function pass(name) {
     let currentTime = 1700000000000;
     const store = createMemoryStore();
     const app = createApp({
+      verifyTurnstile: async (_token, action) => ({ success: true, hostname: 'blockquest-classroom.pages.dev', action }),
       store,
       now: () => currentTime,
       secret: SECRET,
@@ -118,6 +163,7 @@ function pass(name) {
     let currentTime = 1700000000000;
     const store = createMemoryStore();
     const app = createApp({
+      verifyTurnstile: async (_token, action) => ({ success: true, hostname: 'blockquest-classroom.pages.dev', action }),
       store,
       now: () => currentTime,
       secret: SECRET,
@@ -165,6 +211,7 @@ function pass(name) {
     let currentTime = 1700000000000;
     const store = createMemoryStore();
     const app = createApp({
+      verifyTurnstile: async (_token, action) => ({ success: true, hostname: 'blockquest-classroom.pages.dev', action }),
       store,
       now: () => currentTime,
       secret: SECRET,
@@ -255,6 +302,7 @@ function pass(name) {
     let currentTime = 1700000000000;
     const store = createMemoryStore();
     const app = createApp({
+      verifyTurnstile: async (_token, action) => ({ success: true, hostname: 'blockquest-classroom.pages.dev', action }),
       store,
       now: () => currentTime,
       secret: SECRET,
@@ -317,6 +365,7 @@ function pass(name) {
     let currentTime = 1700000000000;
     const store = createMemoryStore();
     const app = createApp({
+      verifyTurnstile: async (_token, action) => ({ success: true, hostname: 'blockquest-classroom.pages.dev', action }),
       store,
       now: () => currentTime,
       secret: SECRET,
@@ -375,6 +424,7 @@ function pass(name) {
     let currentTime = 1700000000000;
     const store = createMemoryStore();
     const app = createApp({
+      verifyTurnstile: async (_token, action) => ({ success: true, hostname: 'blockquest-classroom.pages.dev', action }),
       store,
       now: () => currentTime,
       secret: SECRET,
@@ -433,6 +483,7 @@ function pass(name) {
     let currentTime = 1700000000000;
     const store = createMemoryStore();
     const app = createApp({
+      verifyTurnstile: async (_token, action) => ({ success: true, hostname: 'blockquest-classroom.pages.dev', action }),
       store,
       now: () => currentTime,
       secret: SECRET,
@@ -495,6 +546,7 @@ function pass(name) {
     let currentTime = 1700000000000;
     const store = createMemoryStore();
     const app = createApp({
+      verifyTurnstile: async (_token, action) => ({ success: true, hostname: 'blockquest-classroom.pages.dev', action }),
       store,
       now: () => currentTime,
       secret: SECRET,
@@ -573,6 +625,7 @@ function pass(name) {
     let currentTime = 1700000000000;
     const store = createMemoryStore();
     const app = createApp({
+      verifyTurnstile: async (_token, action) => ({ success: true, hostname: 'blockquest-classroom.pages.dev', action }),
       store,
       now: () => currentTime,
       secret: SECRET,
@@ -646,6 +699,7 @@ function pass(name) {
     let currentTime = 1700000000000;
     const store = createMemoryStore();
     const app = createApp({
+      verifyTurnstile: async (_token, action) => ({ success: true, hostname: 'blockquest-classroom.pages.dev', action }),
       store,
       now: () => currentTime,
       secret: SECRET,
@@ -687,6 +741,7 @@ function pass(name) {
     let currentTime = 1700000000000;
     const store = createMemoryStore();
     const app = createApp({
+      verifyTurnstile: async (_token, action) => ({ success: true, hostname: 'blockquest-classroom.pages.dev', action }),
       store,
       now: () => currentTime,
       secret: SECRET,
@@ -895,6 +950,7 @@ function pass(name) {
     let currentTime = 1700000000000;
     const store = createMemoryStore();
     const app = createApp({
+      verifyTurnstile: async (_token, action) => ({ success: true, hostname: 'blockquest-classroom.pages.dev', action }),
       store,
       now: () => currentTime,
       secret: SECRET,
@@ -980,6 +1036,7 @@ function pass(name) {
     let currentTime = 1700000000000;
     const store = createMemoryStore();
     const app = createApp({
+      verifyTurnstile: async (_token, action) => ({ success: true, hostname: 'blockquest-classroom.pages.dev', action }),
       store,
       now: () => currentTime,
       secret: SECRET,
@@ -1070,6 +1127,7 @@ function pass(name) {
     let currentTime = 1700000000000;
     const store = createMemoryStore();
     const app = createApp({
+      verifyTurnstile: async (_token, action) => ({ success: true, hostname: 'blockquest-classroom.pages.dev', action }),
       store,
       now: () => currentTime,
       secret: SECRET,
@@ -1133,6 +1191,7 @@ function pass(name) {
     let currentTime = 1700000000000;
     const store = createMemoryStore();
     const app = createApp({
+      verifyTurnstile: async (_token, action) => ({ success: true, hostname: 'blockquest-classroom.pages.dev', action }),
       store,
       now: () => currentTime,
       secret: SECRET,
@@ -1176,7 +1235,8 @@ function pass(name) {
     for (const badSecret of [undefined, null, '', '   ', '\t\n']) {
       let threw = false;
       try {
-        createApp({ store, now: () => 1700000000000, secret: badSecret, allowedOrigins: ALLOWED_ORIGINS });
+        createApp({
+      verifyTurnstile: async (_token, action) => ({ success: true, hostname: 'blockquest-classroom.pages.dev', action }), store, now: () => 1700000000000, secret: badSecret, allowedOrigins: ALLOWED_ORIGINS });
       } catch (e) {
         threw = true;
         assert.ok(e instanceof TypeError, 'expected TypeError for secret ' + JSON.stringify(badSecret));
@@ -1187,7 +1247,8 @@ function pass(name) {
     {
       let threw = false;
       try {
-        createApp({ store, now: () => 1700000000000, allowedOrigins: ALLOWED_ORIGINS });
+        createApp({
+      verifyTurnstile: async (_token, action) => ({ success: true, hostname: 'blockquest-classroom.pages.dev', action }), store, now: () => 1700000000000, allowedOrigins: ALLOWED_ORIGINS });
       } catch (e) {
         threw = true;
         assert.ok(e instanceof TypeError);
@@ -1241,6 +1302,7 @@ function pass(name) {
       let currentTime = 1700000000000;
       const store = createMemoryStore();
       const app = createApp({
+      verifyTurnstile: async (_token, action) => ({ success: true, hostname: 'blockquest-classroom.pages.dev', action }),
         store,
         now: () => currentTime,
         secret: SECRET,

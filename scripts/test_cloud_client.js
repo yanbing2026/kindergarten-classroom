@@ -178,7 +178,9 @@ function createHarness(seedStorage = {}) {
       const { KCCloud, localStorage } = createHarness();
       assert.strictEqual(KCCloud.hasToken(), false);
 
-      KCCloud._setFetch(async () => {
+      let loginRequestBody = null;
+      KCCloud._setFetch(async (_url, options) => {
+        loginRequestBody = JSON.parse(options.body);
         return {
           ok: true,
           status: 200,
@@ -192,8 +194,9 @@ function createHarness(seedStorage = {}) {
         };
       });
 
-      const res = await KCCloud.login('Charlie', 'verifier_charlie');
+      const res = await KCCloud.login('Charlie', 'verifier_charlie', 'challenge-login-token');
       assert.strictEqual(res.ok, true);
+      assert.strictEqual(loginRequestBody.turnstileToken, 'challenge-login-token');
       assert.strictEqual(res.token, 'jwt-login-charlie');
       assert.strictEqual(KCCloud.hasToken(), true);
       assert.strictEqual(KCCloud.getToken(), 'jwt-login-charlie');
@@ -209,7 +212,10 @@ function createHarness(seedStorage = {}) {
       const { KCCloud, localStorage } = createHarness();
       localStorage.clear();
 
-      KCCloud._setFetch(async () => ({
+      let createRequestBody = null;
+      KCCloud._setFetch(async (_url, options) => {
+        createRequestBody = JSON.parse(options.body);
+        return {
         ok: true,
         status: 200,
         json: async () => ({
@@ -218,10 +224,11 @@ function createHarness(seedStorage = {}) {
           playerId: 77,
           token: 'token-created-dave'
         })
-      }));
+      }; });
 
-      const createRes = await KCCloud.create('Dave', 'verifier_dave', 'salt_dave', { k: 1 });
+      const createRes = await KCCloud.create('Dave', 'verifier_dave', 'salt_dave', { k: 1 }, 'challenge-register-token');
       assert.strictEqual(createRes.ok, true);
+      assert.strictEqual(createRequestBody.turnstileToken, 'challenge-register-token');
       assert.strictEqual(KCCloud.getToken(), 'token-created-dave');
       assert.strictEqual(localStorage.getItem('kc_cloud_token_v1'), 'token-created-dave');
 
@@ -419,7 +426,7 @@ function createHarness(seedStorage = {}) {
         json: async () => ({ ok: false, error: 'name_taken' })
       }));
 
-      const res = await KCCloud.create('taken_name', 'v', 's');
+      const res = await KCCloud.create('taken_name', 'v', 's', undefined, 'challenge-register-token');
       assert.strictEqual(res.ok, false);
       assert.strictEqual(res.error, 'name_taken');
 

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="turnstile-site-key" content="">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#5d9c2e">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -334,13 +335,13 @@
         loginAttemptState[key]=s;
     }
     function clearLoginFailures(key){delete loginAttemptState[key];}
-    async function cloudCreate(name,pin,progressObj){
+    async function cloudCreate(name,pin,progressObj,challengeToken){
         if(!cloudApi)return {ok:false,error:'offline'};
         try{
             const sRes=await cloudApi.salt(name);
             if(!sRes||!sRes.ok)return {ok:false,error:sRes?.error||'offline'};
             const verifier=await derivePinVerifier(pin,sRes.salt);
-            const res=await cloudApi.create(name,verifier,sRes.salt,progressObj);
+            const res=await cloudApi.create(name,verifier,sRes.salt,progressObj,challengeToken);
             if(!res||!res.ok)return {ok:false,error:res?.error||'offline'};
             setPinVerifier(verifier);
             return {ok:true,data:{name:res.name||name,playerId:res.playerId,progress:progressObj||{}}};
@@ -348,13 +349,13 @@
             return {ok:false,error:e?.message||'offline'};
         }
     }
-    async function cloudLogin(name,pin){
+    async function cloudLogin(name,pin,challengeToken){
         if(!cloudApi)return {ok:false,error:'offline'};
         try{
             const sRes=await cloudApi.salt(name);
             if(!sRes||!sRes.ok)return {ok:false,error:sRes?.error||'offline'};
             const verifier=await derivePinVerifier(pin,sRes.salt);
-            const res=await cloudApi.login(name,verifier);
+            const res=await cloudApi.login(name,verifier,challengeToken);
             if(!res||!res.ok)return {ok:false,error:res?.error||'offline'};
             setPinVerifier(verifier);
             return {ok:true,acct:{name:res.name||name,playerId:res.playerId,progress:res.progress||{}}};
@@ -572,9 +573,45 @@
     const ACCOUNT_NAME_RE = new RegExp(ACCOUNT_NAME_RULE);
     function normalizeAccountName(value){return typeof value==='string'?value.trim():'';}
     function isValidAccountName(value){return ACCOUNT_NAME_RE.test(normalizeAccountName(value));}
-    function closeAccountModal(){const m=document.getElementById('accountModal');if(m)m.style.display='none';}
-    function openAccountModal(mode){const m=document.getElementById('accountModal');if(!m)return;const create=mode==='create';m.style.display='grid';m.innerHTML='<div class="account-box"><h2>⛏️ '+(create?'Create Your BlockQuest Account':'Welcome Back!')+'</h2><p>'+(create?'Create a child profile in the cloud.':'Log in to load this profile from the cloud.')+'</p><input id="accountName" maxlength="24" placeholder="Player name"><input id="accountPin" maxlength="6" inputmode="numeric" type="password" placeholder="4–6 digit PIN"><div class="account-actions"><button id="accountSubmit">'+(create?'Create':'Log In')+'</button><button id="accountCancel">Cancel</button></div><div id="accountStatus" class="account-status"></div><div class="account-switch"><button id="accountSwitch">'+(create?'Already have an account? Log in':'New player? Create an account')+'</button></div></div>';document.getElementById('accountSubmit').onclick=()=>submitAccount(mode);document.getElementById('accountCancel').onclick=closeAccountModal;document.getElementById('accountSwitch').onclick=()=>openAccountModal(create?'login':'create');}
-    function submitAccount(mode){const name=normalizeAccountName(document.getElementById('accountName')?.value||''),pin=(document.getElementById('accountPin')?.value||'').trim(),status=document.getElementById('accountStatus'),btn=document.getElementById('accountSubmit');if(mode==='create'&&!isValidAccountName(name)){status.textContent='Use 2–24 letters, numbers, spaces, _ or -.';return;}if(mode!=='create'&&!name){status.textContent='Enter your player name.';return;}if(!/^\d{4,6}$/.test(pin)){status.textContent='PIN must be 4–6 digits.';return;}if(!cloudApi){status.textContent='Cloud accounts need an internet connection. Your progress stays saved on this device.';return;}btn.disabled=true;status.textContent='Checking…';
+    let accountTurnstileToken = '';
+    let accountTurnstileWidgetId = null;
+    function loadTurnstileScript(){
+        if(window.turnstile)return Promise.resolve(true);
+        if(window.__kcTurnstileScriptPromise)return window.__kcTurnstileScriptPromise;
+        window.__kcTurnstileScriptPromise=new Promise(resolve=>{
+            const script=document.createElement('script');
+            script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+            script.async=true;script.defer=true;
+            script.onload=()=>resolve(!!window.turnstile);
+            script.onerror=()=>resolve(false);
+            document.head.appendChild(script);
+        });
+        return window.__kcTurnstileScriptPromise;
+    }
+    async function renderAccountTurnstile(mode){
+        if(window.turnstile&&accountTurnstileWidgetId!==null){try{window.turnstile.remove(accountTurnstileWidgetId);}catch(_){}}
+        accountTurnstileToken='';accountTurnstileWidgetId=null;
+        const container=document.getElementById('turnstileWidget');
+        const status=document.getElementById('accountStatus');
+        const siteKey=document.querySelector('meta[name="turnstile-site-key"]')?.content?.trim();
+        if(!container||!siteKey){if(status)status.textContent='Human verification is not configured yet. Please try again later.';return;}
+        const loaded=await loadTurnstileScript();
+        if(!loaded||!window.turnstile){if(status)status.textContent='Could not load human verification. Check your connection.';return;}
+        if(!document.getElementById('turnstileWidget'))return;
+        accountTurnstileWidgetId=window.turnstile.render(container,{
+            sitekey:siteKey,action:mode==='create'?'register':'login',
+            callback(token){accountTurnstileToken=token;},
+            'expired-callback'(){accountTurnstileToken='';},
+            'error-callback'(){accountTurnstileToken='';if(status)status.textContent='Verification failed. Please retry.';}
+        });
+    }
+    function resetAccountTurnstile(){
+        accountTurnstileToken='';
+        if(window.turnstile&&accountTurnstileWidgetId!==null){try{window.turnstile.reset(accountTurnstileWidgetId);}catch(_){}}
+    }
+    function closeAccountModal(){if(window.turnstile&&accountTurnstileWidgetId!==null){try{window.turnstile.remove(accountTurnstileWidgetId);}catch(_){}}accountTurnstileWidgetId=null;accountTurnstileToken='';const m=document.getElementById('accountModal');if(m)m.style.display='none';}
+    function openAccountModal(mode){const m=document.getElementById('accountModal');if(!m)return;const create=mode==='create';m.style.display='grid';m.innerHTML='<div class="account-box"><h2>⛏️ '+(create?'Create Your BlockQuest Account':'Welcome Back!')+'</h2><p>'+(create?'Create a child profile in the cloud.':'Log in to load this profile from the cloud.')+'</p><input id="accountName" maxlength="24" placeholder="Player name"><input id="accountPin" maxlength="6" inputmode="numeric" type="password" placeholder="4–6 digit PIN"><div class="account-actions"><button id="accountSubmit">'+(create?'Create':'Log In')+'</button><button id="accountCancel">Cancel</button></div><div id="turnstileWidget" class="account-turnstile"></div><div id="accountStatus" class="account-status"></div><div class="account-switch"><button id="accountSwitch">'+(create?'Already have an account? Log in':'New player? Create an account')+'</button></div></div>';document.getElementById('accountSubmit').onclick=()=>submitAccount(mode);document.getElementById('accountCancel').onclick=closeAccountModal;document.getElementById('accountSwitch').onclick=()=>openAccountModal(create?'login':'create');renderAccountTurnstile(mode);}
+    function submitAccount(mode){const name=normalizeAccountName(document.getElementById('accountName')?.value||''),pin=(document.getElementById('accountPin')?.value||'').trim(),status=document.getElementById('accountStatus'),btn=document.getElementById('accountSubmit');if(mode==='create'&&!isValidAccountName(name)){status.textContent='Use 2–24 letters, numbers, spaces, _ or -.';return;}if(mode!=='create'&&!name){status.textContent='Enter your player name.';return;}if(!/^\d{4,6}$/.test(pin)){status.textContent='PIN must be 4–6 digits.';return;}if(!cloudApi){status.textContent='Cloud accounts need an internet connection. Your progress stays saved on this device.';return;}if(!accountTurnstileToken){status.textContent='Complete the human verification first.';return;}const challengeToken=accountTurnstileToken;btn.disabled=true;status.textContent='Checking…';
     (async()=>{
         const key=name.toLowerCase();
         const hadAccount=getCurrentAccount();
@@ -590,11 +627,11 @@
             // Upload whatever the child already earned on this device; sending
             // {} here used to erase local progress two lines later.
             const localProgress=mergeProgress(progress,null);
-            const result=await cloudCreate(name,pin,localProgress);
+            const result=await cloudCreate(name,pin,localProgress,challengeToken);
             if(!result.ok||result.error){
                 const duplicate=result.error==='name_taken';
                 status.textContent=duplicate?'That player name already exists on another device.':'Network error, try again.';
-                btn.disabled=false;return;
+                btn.disabled=false;resetAccountTurnstile();return;
             }
             cacheAccount(result.data?.name||name);
             const normalized=await ensureNormalizedAuth(result.data?.name||name);
@@ -605,10 +642,10 @@
             const attemptKey=name.toLowerCase();
             if(!canAttemptLogin(attemptKey)){
                 status.textContent='Too many attempts. Please wait 30 seconds.';
-                btn.disabled=false;return;
+                btn.disabled=false;resetAccountTurnstile();return;
             }
             try{
-                const res=await cloudLogin(name,pin);
+                const res=await cloudLogin(name,pin,challengeToken);
                 if(!res.ok){
                     recordLoginFailure(attemptKey);
                     if(res.error==='locked_out'){
@@ -618,7 +655,7 @@
                     }else{
                         status.textContent='Player name or PIN is incorrect.';
                     }
-                    btn.disabled=false;return;
+                    btn.disabled=false;resetAccountTurnstile();return;
                 }
                 clearLoginFailures(attemptKey);
                 const acct=res.acct;
@@ -641,7 +678,7 @@
             }catch(_){
                 status.textContent='Player name or PIN is incorrect.';
                 recordLoginFailure(attemptKey);
-                btn.disabled=false;return;
+                btn.disabled=false;resetAccountTurnstile();return;
             }
         }
         btn.disabled=false;

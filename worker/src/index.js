@@ -7,6 +7,7 @@
 import { signToken, verifyToken, decodePayload, randomSalt, timingSafeEqual } from './auth.js';
 import { createStore } from './store.js';
 import { isValidAccountName, normalizeAccountName } from './validation.js';
+import { verifyTurnstileToken } from './turnstile.js';
 
 function computeCorsHeaders(request, allowedOriginsConfig) {
   const origin = request.headers.get('Origin');
@@ -49,7 +50,7 @@ function computeCorsHeaders(request, allowedOriginsConfig) {
   return headers;
 }
 
-export function createApp({ store, now = () => Date.now(), secret, allowedOrigins }) {
+export function createApp({ store, now = () => Date.now(), secret, allowedOrigins, verifyTurnstile }) {
   if (!store) {
     throw new TypeError('Store instance is required');
   }
@@ -77,6 +78,19 @@ export function createApp({ store, now = () => Date.now(), secret, allowedOrigin
           ...cors
         }
       });
+    }
+
+    async function requireTurnstile(token, action) {
+      if (typeof verifyTurnstile !== 'function') {
+        return jsonResponse({ ok: false, error: 'challenge_failed' }, 403);
+      }
+      try {
+        const result = await verifyTurnstile(token, action, request);
+        if (result && result.success === true) return null;
+      } catch (_) {
+        // Fail closed. Never log the token or provider response.
+      }
+      return jsonResponse({ ok: false, error: 'challenge_failed' }, 403);
     }
 
     async function authenticate() {
@@ -165,6 +179,9 @@ export function createApp({ store, now = () => Date.now(), secret, allowedOrigin
           return jsonResponse({ ok: false, error: 'bad_request' }, 400);
         }
 
+        const challengeError = await requireTurnstile(body.turnstileToken, 'register');
+        if (challengeError) return challengeError;
+
         let progressStr = '{}';
         if (progress !== undefined) {
           if (typeof progress !== 'object' || progress === null || Array.isArray(progress)) {
@@ -234,6 +251,9 @@ export function createApp({ store, now = () => Date.now(), secret, allowedOrigin
         if (!pinVerifier || typeof pinVerifier !== 'string' || !pinVerifier.trim()) {
           return jsonResponse({ ok: false, error: 'bad_request' }, 400);
         }
+
+        const challengeError = await requireTurnstile(body.turnstileToken, 'login');
+        if (challengeError) return challengeError;
 
         const trimmedName = name.trim();
         const nameKey = trimmedName.toLowerCase();
@@ -558,7 +578,14 @@ export default {
       store,
       now: () => Date.now(),
       secret,
-      allowedOrigins
+      allowedOrigins,
+      verifyTurnstile: (token, action, request) => verifyTurnstileToken({
+        token,
+        action,
+        secret: env.TURNSTILE_SECRET,
+        request,
+        expectedHostname: 'blockquest-classroom.pages.dev'
+      })
     });
     return app(request);
   }
