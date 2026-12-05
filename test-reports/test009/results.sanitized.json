@@ -1,0 +1,318 @@
+{
+  "meta": {
+    "site": "https://blockquest-classroom.pages.dev/",
+    "workerHost": "blockquest-api.yanbing2004.workers.dev",
+    "appVersion": "v2-20261201-account-name-contract",
+    "browser": "Chrome 158.0.8127.88 (headless, Linux)",
+    "viewport": "1280x900 headless desktop (no mobile emulation, no physical device)",
+    "startedUtc": "2026-12-01T22:20:16.801Z",
+    "completedUtc": "2026-12-01T22:20:32.352Z",
+    "method": "puppeteer-core 25 driven real Chrome; production site + production Worker; no local fixtures",
+    "redaction": "No PINs, tokens, cookies, salts, playerIds, request/response bodies or headers are included. Account names are synthetic and referenced by TEST-009 aliases."
+  },
+  "environment": {
+    "workerScript": "blockquest-api",
+    "workerLastDeploymentUtc": "2026-11-01T13:07:35Z",
+    "workerDeployedVersionId": "7ef51777-cdda-4220-aca1-59729c0c71ca",
+    "workerDeployedVersionNumber": 4,
+    "bugFixMergeCommit": "cbf4a10597181c339602088c88b1e30483cc0f6a",
+    "note": "Cloudflare API deployments list shows the production Worker has not been redeployed since 2026-11-01, i.e. before the BUG-002 merge on 2026-12-01."
+  },
+  "cases": [
+    {
+      "id": "A",
+      "alias": "TEST-009A",
+      "scenario": "Create 2 characters (minimum), then ordinary login, then delete",
+      "status": "PASS",
+      "authenticated": true,
+      "greetingName": "KC",
+      "network": [
+        {
+          "method": "POST",
+          "path": "/salt"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/salt"
+        },
+        {
+          "method": "POST",
+          "path": "/create"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/create"
+        },
+        {
+          "method": "GET",
+          "path": "/me"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/me"
+        },
+        {
+          "method": "POST",
+          "path": "/salt"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/salt"
+        },
+        {
+          "method": "POST",
+          "path": "/login"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/login"
+        },
+        {
+          "method": "GET",
+          "path": "/me"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/me"
+        },
+        {
+          "method": "POST",
+          "path": "/salt"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/salt"
+        },
+        {
+          "method": "DELETE",
+          "path": "/player"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/player"
+        },
+        {
+          "method": "POST",
+          "path": "/salt"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/salt"
+        },
+        {
+          "method": "POST",
+          "path": "/salt"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/salt"
+        }
+      ],
+      "createResponse": [
+        {
+          "method": "POST",
+          "path": "/create",
+          "status": 200,
+          "ok": true
+        }
+      ],
+      "loginResponse": [
+        {
+          "method": "POST",
+          "path": "/login",
+          "status": 200,
+          "ok": true
+        }
+      ],
+      "deleteResponse": [
+        {
+          "method": "DELETE",
+          "path": "/player",
+          "status": 200,
+          "ok": true
+        }
+      ],
+      "cleanup": {
+        "currentAfterDelete": "",
+        "saltDiffersNonexistent": true,
+        "deleted": true
+      },
+      "screenshots": [
+        "A-create-2char-authenticated.png",
+        "A-login-ordinary-authenticated.png",
+        "A-delete-account.png"
+      ]
+    },
+    {
+      "id": "B",
+      "alias": "TEST-009B",
+      "scenario": "Create 24 characters (maximum)",
+      "targetLength": 24,
+      "regexValidUnderContract": true,
+      "status": "FAIL",
+      "authenticated": false,
+      "uiStatus": "Network error, try again.",
+      "createResponse": [
+        {
+          "method": "POST",
+          "path": "/create",
+          "status": 400,
+          "ok": false,
+          "error": "bad_request"
+        }
+      ],
+      "network": [
+        {
+          "method": "POST",
+          "path": "/salt"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/salt"
+        },
+        {
+          "method": "POST",
+          "path": "/create"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/create"
+        }
+      ],
+      "screenshots": [
+        "B-create-24char-failure.png"
+      ]
+    },
+    {
+      "id": "C",
+      "alias": "TEST-009C",
+      "scenario": "Create 1 character (below minimum)",
+      "input": "Q",
+      "status": "PASS",
+      "uiStatus": "Use 2–24 letters, numbers, spaces, _ or -.",
+      "noCreateRequest": true,
+      "network": [],
+      "screenshots": [
+        "C-create-1char-rejected.png"
+      ]
+    },
+    {
+      "id": "D",
+      "alias": "TEST-009D",
+      "scenario": "Create 25 characters (above maximum; value set programmatically to bypass maxlength)",
+      "status": "PASS",
+      "uiStatus": "Use 2–24 letters, numbers, spaces, _ or -.",
+      "noCreateRequest": true,
+      "network": [],
+      "screenshots": [
+        "D-create-25char-rejected.png"
+      ]
+    },
+    {
+      "id": "D2",
+      "alias": "TEST-009D2",
+      "scenario": "Typing 25 characters into the create field (maxlength behavior)",
+      "status": "PASS",
+      "typedValueLength": 24,
+      "note": "Input maxlength=24 truncates typing to 24; not submitted, to avoid creating an account in this sub-case.",
+      "screenshots": [
+        "D-create-25char-typed-maxlength.png"
+      ]
+    },
+    {
+      "id": "E1",
+      "alias": "TEST-009E1",
+      "scenario": "Create disallowed symbol",
+      "input": "Bob!",
+      "status": "PASS",
+      "uiStatus": "Use 2–24 letters, numbers, spaces, _ or -.",
+      "noCreateRequest": true,
+      "network": [],
+      "screenshots": [
+        "E-E1-rejected.png"
+      ]
+    },
+    {
+      "id": "E2",
+      "alias": "TEST-009E2",
+      "scenario": "Create non-ASCII name",
+      "input": "小明",
+      "status": "PASS",
+      "uiStatus": "Use 2–24 letters, numbers, spaces, _ or -.",
+      "noCreateRequest": true,
+      "network": [],
+      "screenshots": [
+        "E-E2-rejected.png"
+      ]
+    },
+    {
+      "id": "F",
+      "alias": "TEST-009F",
+      "scenario": "Login with a real pre-existing legacy account",
+      "status": "BLOCKED",
+      "reason": "No authorized pre-existing legacy test account/fixture is available; creating legacy records in production is forbidden by the issue."
+    },
+    {
+      "id": "F2",
+      "alias": "TEST-009F2",
+      "scenario": "Login with a non-ASCII name (supplementary; proves login path does not apply the create-only rule)",
+      "status": "PASS",
+      "uiStatus": "Player name or PIN is incorrect.",
+      "strictMessageShown": false,
+      "loginResponse": [
+        {
+          "method": "POST",
+          "path": "/login",
+          "status": 401,
+          "ok": false,
+          "error": "bad_credentials"
+        }
+      ],
+      "network": [
+        {
+          "method": "POST",
+          "path": "/salt"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/salt"
+        },
+        {
+          "method": "POST",
+          "path": "/login"
+        },
+        {
+          "method": "OPTIONS",
+          "path": "/login"
+        }
+      ],
+      "screenshots": [
+        "F-login-legacy-supplementary.png"
+      ]
+    }
+  ],
+  "defect": {
+    "id": "TEST-009-DEFECT-1",
+    "summary": "The deployed production Worker still enforces the pre-BUG-002 name limit, so the merged client/Worker contract is only half live. Creating 21–24 character names fails in production.",
+    "observed": "A contract-valid 24-character ASCII name is accepted by the deployed client, but POST /create returns HTTP 400 {\"ok\":false,\"error\":\"bad_request\"}; the UI shows \"Network error, try again.\" A 2-character name succeeds through the same flow.",
+    "rootCause": "Merging #93 deployed only the static Cloudflare Pages site. The Worker (worker/src/index.js + new worker/src/validation.js) requires a separate `npx wrangler deploy`; the production Worker has not been redeployed since 2026-11-01 (version 4), before the BUG-002 merge.",
+    "impact": "Account names of 21–24 ASCII characters remain impossible to create in production; the client advertises 2–24 but the server rejects >20. Client-side create-only/login behavior and charset rejection are live, but the Worker-side length/charset contract is not.",
+    "evidence": [
+      "Cloudflare API: blockquest-api last deployment 2026-11-01T13:07:35Z (version 4, id 7ef51777-cdda-4220-aca1-59729c0c71ca).",
+      "Live POST /create with a valid 24-char name -> 400 bad_request (TEST-009B).",
+      "Live POST /create with a 2-char name -> 200, then /me 200 (TEST-009A).",
+      "Deployed client APP_VERSION = v2-20261201-account-name-contract (new); Worker deployment predates it."
+    ],
+    "notApplied": "No fix was applied. Per issue #94, a found defect is reported and execution stops before proposing a fix."
+  },
+  "cleanup": {
+    "syntheticAccountsCreated": [
+      "TEST-009A (2-char)"
+    ],
+    "syntheticAccountsDeleted": [
+      "TEST-009A (2-char)"
+    ],
+    "verification": "DELETE /player returned 200 {ok:true}; local account state cleared; two /salt calls for the name return different (random) salts, proving no player row remains. The 24-character case was never created (400). No other accounts were created or modified.",
+    "finalAudit": "External double-/salt check for both the 2-char and 24-char probe names returned differing salts (nonexistent)."
+  }
+}
