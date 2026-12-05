@@ -37,7 +37,7 @@ function computeCorsHeaders(request, allowedOriginsConfig) {
 
   const isAllowed = origins.some(allowed => {
     if (allowed === '*' || allowed === originLower) return true;
-    if (allowed.startsWith('http://localhost') && originLower.startsWith('http://localhost')) return true;
+    if (/^http:\/\/localhost(?::[0-9]+)?$/.test(allowed) && /^http:\/\/localhost(?::[0-9]+)?$/.test(originLower)) return true;
     if (originLower.endsWith('.blockquest-classroom.pages.dev') || originLower === 'https://blockquest-classroom.pages.dev') return true;
     return false;
   });
